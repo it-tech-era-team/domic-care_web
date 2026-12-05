@@ -8,6 +8,7 @@ export async function GET(req: NextRequest) {
     const supabase = createPkceSupabaseClient(req, cookieJar);
 
     const origin = getPublicOrigin(req);
+    const mode = req.nextUrl.searchParams.get("mode") === "signup" ? "signup" : "login";
     const role = req.nextUrl.searchParams.get("role") === "caregiver" ? "caregiver" : "user";
     const redirectTo = `${origin}/api/auth/callback`;
 
@@ -30,7 +31,7 @@ export async function GET(req: NextRequest) {
       ? apiSuccess({ url: data.url })
       : NextResponse.redirect(data.url);
 
-    applyPkceCookie(response, cookieJar, role, req);
+    applyPkceCookie(response, cookieJar, role, req, mode);
     return response;
   } catch (err: any) {
     return apiError("INTERNAL_ERROR", "Error initiating Google authentication.", 500, err);

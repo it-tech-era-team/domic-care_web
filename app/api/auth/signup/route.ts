@@ -12,6 +12,17 @@ export async function POST(req: NextRequest) {
       return apiError("VALIDATION_ERROR", "Full name, email, password, and role are required.", 400);
     }
 
+    const supabaseCheck = createServerSupabaseClient();
+    const { data: existingProfile } = await supabaseCheck
+      .from("profiles")
+      .select("id")
+      .eq("email", email)
+      .maybeSingle();
+
+    if (existingProfile) {
+      return apiError("USER_EXISTS", "An account with this email already exists. Please log in instead.", 409);
+    }
+
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
     const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
 

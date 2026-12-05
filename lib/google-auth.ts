@@ -5,6 +5,8 @@ import { NextRequest, NextResponse } from "next/server";
 
 export const OAUTH_PKCE_COOKIE = "sb_google_pkce_verifier";
 export const OAUTH_ROLE_COOKIE = "sb_google_role";
+export const OAUTH_MODE_COOKIE = "sb_google_mode";
+export const OAUTH_PENDING_COOKIE = "sb_google_pending_signup";
 
 /**
  * Creates a request/response-scoped Supabase client configured for PKCE OAuth
@@ -57,23 +59,58 @@ export function createPkceSupabaseClient(req: NextRequest, cookieJar?: Record<st
   });
 }
 
+export async function findExistingProfileByUserOrEmail(userId: string, email?: string | null) {
+  const supabaseAdmin = createServerSupabaseClient();
+  const { data: byId } = await supabaseAdmin
+    .from("profiles")
+    .select("id, email, role, full_name, avatar_url, password_hash")
+    .eq("id", userId)
+    .maybeSingle();
+
+  if (byId) return byId;
+
+  if (email) {
+    const { data: byEmail } = await supabaseAdmin
+      .from("profiles")
+      .select("id, email, role, full_name, avatar_url, password_hash")
+      .eq("email", email)
+      .maybeSingle();
+    if (byEmail) return byEmail;
+  }
+
+  return null;
+}
+
+export async function cleanupOrphanAuthUserIfNew(authUser: User) {
+  try {
+    const createdAt = authUser.created_at ? new Date(authUser.created_at).getTime() : 0;
+    const isBrandNew = Date.now() - createdAt < 3 * 60 * 1000;
+    if (!isBrandNew) return;
+
+    const existing = await findExistingProfileByUserOrEmail(authUser.id, authUser.email);
+    if (existing) return;
+
+    const supabaseAdmin = createServerSupabaseClient();
+    await supabaseAdmin.auth.admin.deleteUser(authUser.id);
+  } catch (err) {
+    console.warn("[cleanupOrphanAuthUserIfNew] Warning:", err);
+  }
+}
+
 /**
  * Ensures a public.profiles row (and caregiver_profiles shell if role === 'caregiver')
  * exists for a user authenticated via Google OAuth.
  */
 export async function ensureProfileForOAuthUser(
   authUser: User,
-  preferredRole?: string | null
+  preferredRole?: string | null,
+  passwordHash?: string | null
 ): Promise<{ role: string; fullName: string; avatarUrl: string }> {
   const supabaseAdmin = createServerSupabaseClient();
   const email = authUser.email || "";
   const metadata = authUser.user_metadata || {};
 
-  const { data: existingProfile } = await supabaseAdmin
-    .from("profiles")
-    .select("id, role, full_name, avatar_url")
-    .eq("id", authUser.id)
-    .maybeSingle();
+  const existingProfile = await findExistingProfileByUserOrEmail(authUser.id, email);
 
   const resolvedRole =
     existingProfile?.role ||
@@ -100,9 +137,15 @@ export async function ensureProfileForOAuthUser(
         avatar_url: resolvedAvatar,
         role: resolvedRole,
         account_status: "active",
+        ...(passwordHash ? { password_hash: passwordHash } : {}),
       },
       { onConflict: "id" }
     );
+  } else if (passwordHash && !existingProfile.password_hash) {
+    await supabaseAdmin
+      .from("profiles")
+      .update({ password_hash: passwordHash })
+      .eq("id", existingProfile.id);
   }
 
   if (resolvedRole === "caregiver") {
@@ -163,7 +206,8 @@ export function applyPkceCookie(
   res: NextResponse,
   cookieJar: Record<string, string>,
   role?: string,
-  req?: NextRequest
+  req?: NextRequest,
+  mode?: "login" | "signup"
 ) {
   const isProd = process.env.NODE_ENV === "production";
   const domain = req ? getCookieDomain(req) : undefined;
@@ -181,5 +225,8 @@ export function applyPkceCookie(
   }
   if (role === "caregiver" || role === "user") {
     res.cookies.set(OAUTH_ROLE_COOKIE, role, baseOpts);
+  }
+  if (mode === "login" || mode === "signup") {
+    res.cookies.set(OAUTH_MODE_COOKIE, mode, baseOpts);
   }
 }

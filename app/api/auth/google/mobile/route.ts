@@ -1,15 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { ensureProfileForOAuthUser } from "@/lib/google-auth";
+import {
+  findExistingProfileByUserOrEmail,
+  cleanupOrphanAuthUserIfNew,
+} from "@/lib/google-auth";
 
 export async function POST(req: NextRequest) {
   try {
-    const { idToken, role: preferredRole } = await req.json().catch(() => ({}));
+    const { idToken, role: preferredRole, mode } = await req.json().catch(() => ({}));
 
     if (!idToken || typeof idToken !== "string") {
       return NextResponse.json({ error: "Google idToken is required." }, { status: 400 });
     }
 
+    const authMode = mode === "signup" ? "signup" : "login";
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
     const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
     const supabase = createClient(url, key, {
@@ -28,16 +32,47 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { role, fullName, avatarUrl } = await ensureProfileForOAuthUser(data.user, preferredRole);
+    const existing = await findExistingProfileByUserOrEmail(data.user.id, data.user.email);
+
+    if (authMode === "login" && !existing) {
+      await cleanupOrphanAuthUserIfNew(data.user);
+      return NextResponse.json(
+        { error: "No account found with this email. Please sign up first." },
+        { status: 404 }
+      );
+    }
+
+    if (authMode === "signup" && existing) {
+      return NextResponse.json(
+        { error: "An account with this email already exists. Please log in instead." },
+        { status: 409 }
+      );
+    }
+
+    if (authMode === "signup" && !existing) {
+      const metadata = data.user.user_metadata || {};
+      return NextResponse.json({
+        requiresPasswordSetup: true,
+        session: data.session,
+        user: {
+          id: data.user.id,
+          email: data.user.email,
+          fullName: metadata.full_name || metadata.name || "",
+          role: preferredRole === "caregiver" ? "caregiver" : "user",
+          avatarUrl: metadata.avatar_url || metadata.picture || "",
+        },
+      });
+    }
 
     return NextResponse.json({
+      requiresPasswordSetup: false,
       session: data.session,
       user: {
-        id: data.user.id,
-        email: data.user.email,
-        fullName,
-        role,
-        avatarUrl,
+        id: existing!.id,
+        email: existing!.email,
+        fullName: existing!.full_name,
+        role: existing!.role,
+        avatarUrl: existing!.avatar_url,
       },
     });
   } catch (err: any) {

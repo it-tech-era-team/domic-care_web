@@ -314,7 +314,7 @@ function LoginForm() {
                 </div>
 
                 <a
-                  href="/api/auth/google"
+                  href="/api/auth/google?mode=login"
                   className="w-full flex items-center justify-center gap-3 rounded-2xl border border-slate-200 bg-white py-3 text-sm font-bold text-slate-700 hover:bg-slate-50 transition-all shadow-xs"
                 >
                   <svg className="h-4.5 w-4.5" viewBox="0 0 24 24">
