@@ -295,13 +295,17 @@ export const CareConnectProvider: React.FC<{ children: React.ReactNode }> = ({ c
   useEffect(() => {
     const hydrateSession = async () => {
       setAuthLoading(true);
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 12000);
       try {
-        const res = await fetch('/api/auth/me');
+        const res = await fetch('/api/auth/me', { signal: controller.signal, cache: 'no-store' });
         if (res.ok) {
           const data = await res.json();
           if (data.user) {
             setCurrentUserState(data.user);
-            await refreshData(data.user);
+            setAuthLoading(false);
+            refreshData(data.user).catch((e) => console.error('Background refreshData error:', e));
+            return;
           } else {
             setCurrentUserState(null);
           }
@@ -313,6 +317,7 @@ export const CareConnectProvider: React.FC<{ children: React.ReactNode }> = ({ c
         console.error('Session hydration failed', err);
         setCurrentUserState(null);
       } finally {
+        clearTimeout(timeoutId);
         setAuthLoading(false);
       }
     };

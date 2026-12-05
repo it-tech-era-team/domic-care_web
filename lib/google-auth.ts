@@ -81,6 +81,13 @@ export async function findExistingProfileByUserOrEmail(userId: string, email?: s
   return null;
 }
 
+export function isBrandNewAuthUser(authUser: User): boolean {
+  if (authUser.user_metadata?.role_confirmed === true) return false;
+  if (!authUser.created_at) return false;
+  const createdMs = new Date(authUser.created_at).getTime();
+  return Date.now() - createdMs < 60 * 1000;
+}
+
 export async function cleanupOrphanAuthUserIfNew(authUser: User) {
   try {
     const createdAt = authUser.created_at ? new Date(authUser.created_at).getTime() : 0;
@@ -104,7 +111,8 @@ export async function cleanupOrphanAuthUserIfNew(authUser: User) {
 export async function ensureProfileForOAuthUser(
   authUser: User,
   preferredRole?: string | null,
-  passwordHash?: string | null
+  passwordHash?: string | null,
+  forceRoleUpdate: boolean = false
 ): Promise<{ role: string; fullName: string; avatarUrl: string }> {
   const supabaseAdmin = createServerSupabaseClient();
   const email = authUser.email || "";
@@ -112,9 +120,12 @@ export async function ensureProfileForOAuthUser(
 
   const existingProfile = await findExistingProfileByUserOrEmail(authUser.id, email);
 
-  const resolvedRole =
-    existingProfile?.role ||
-    (preferredRole === "caregiver" ? "caregiver" : metadata.role === "caregiver" ? "caregiver" : "user");
+  const resolvedRole = forceRoleUpdate
+    ? preferredRole === "caregiver"
+      ? "caregiver"
+      : "user"
+    : existingProfile?.role ||
+      (preferredRole === "caregiver" ? "caregiver" : metadata.role === "caregiver" ? "caregiver" : "user");
 
   const resolvedName =
     existingProfile?.full_name ||
@@ -141,11 +152,17 @@ export async function ensureProfileForOAuthUser(
       },
       { onConflict: "id" }
     );
-  } else if (passwordHash && !existingProfile.password_hash) {
-    await supabaseAdmin
-      .from("profiles")
-      .update({ password_hash: passwordHash })
-      .eq("id", existingProfile.id);
+  } else {
+    const updates: Record<string, any> = {};
+    if (forceRoleUpdate && existingProfile.role !== resolvedRole) {
+      updates.role = resolvedRole;
+    }
+    if (passwordHash && !existingProfile.password_hash) {
+      updates.password_hash = passwordHash;
+    }
+    if (Object.keys(updates).length > 0) {
+      await supabaseAdmin.from("profiles").update(updates).eq("id", existingProfile.id);
+    }
   }
 
   if (resolvedRole === "caregiver") {
@@ -164,6 +181,16 @@ export async function ensureProfileForOAuthUser(
       },
       { onConflict: "id", ignoreDuplicates: true }
     );
+  }
+
+  if (forceRoleUpdate) {
+    await supabaseAdmin.auth.admin.updateUserById(authUser.id, {
+      user_metadata: {
+        ...metadata,
+        role: resolvedRole,
+        role_confirmed: true,
+      },
+    });
   }
 
   return {

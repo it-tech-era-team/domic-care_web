@@ -237,7 +237,7 @@ export default function Home() {
           setCareTypeOptions(contextServices.map((s) => s.name));
         }
       });
-  }, [contextServices]);
+  }, []);
 
   // Fetch featured caregivers
   useEffect(() => {

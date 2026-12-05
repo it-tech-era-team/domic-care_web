@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import {
   findExistingProfileByUserOrEmail,
   cleanupOrphanAuthUserIfNew,
+  ensureProfileForOAuthUser,
 } from "@/lib/google-auth";
 
 export async function POST(req: NextRequest) {
@@ -49,30 +50,22 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (authMode === "signup" && !existing) {
-      const metadata = data.user.user_metadata || {};
-      return NextResponse.json({
-        requiresPasswordSetup: true,
-        session: data.session,
-        user: {
-          id: data.user.id,
-          email: data.user.email,
-          fullName: metadata.full_name || metadata.name || "",
-          role: preferredRole === "caregiver" ? "caregiver" : "user",
-          avatarUrl: metadata.avatar_url || metadata.picture || "",
-        },
-      });
-    }
+    const profileInfo = existing
+      ? {
+          role: existing.role,
+          fullName: existing.full_name,
+          avatarUrl: existing.avatar_url,
+        }
+      : await ensureProfileForOAuthUser(data.user, preferredRole);
 
     return NextResponse.json({
-      requiresPasswordSetup: false,
       session: data.session,
       user: {
-        id: existing!.id,
-        email: existing!.email,
-        fullName: existing!.full_name,
-        role: existing!.role,
-        avatarUrl: existing!.avatar_url,
+        id: data.user.id,
+        email: data.user.email,
+        fullName: profileInfo.fullName,
+        role: profileInfo.role,
+        avatarUrl: profileInfo.avatarUrl,
       },
     });
   } catch (err: any) {

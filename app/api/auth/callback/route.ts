@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { setAuthCookies } from "@/lib/supabase-auth";
 import {
   createPkceSupabaseClient,
+  ensureProfileForOAuthUser,
   findExistingProfileByUserOrEmail,
-  cleanupOrphanAuthUserIfNew,
+  isBrandNewAuthUser,
   getDashboardPathForRole,
   getPublicOrigin,
   getCookieDomain,
@@ -48,41 +49,24 @@ export async function GET(req: NextRequest) {
     const mode = req.cookies.get(OAUTH_MODE_COOKIE)?.value === "signup" ? "signup" : "login";
     const preferredRole = req.cookies.get(OAUTH_ROLE_COOKIE)?.value === "caregiver" ? "caregiver" : "user";
     const existingProfile = await findExistingProfileByUserOrEmail(data.user.id, data.user.email);
+    const isNewUser = !existingProfile || isBrandNewAuthUser(data.user);
 
-    // Case 1: Tried to LOGIN with Google, but no account exists in DB
-    if (mode === "login" && !existingProfile) {
-      await cleanupOrphanAuthUserIfNew(data.user);
-      const res = NextResponse.redirect(
-        `${origin}/login?error=${encodeURIComponent("No account found with this email. Please sign up first.")}`
-      );
-      clearOAuthTempCookies(res, cookieDomain);
-      return res;
-    }
-
-    // Case 2: Tried to SIGN UP with Google, but account already exists
-    if (mode === "signup" && existingProfile) {
-      const res = NextResponse.redirect(
-        `${origin}/login?error=${encodeURIComponent("An account with this email already exists. Please log in instead.")}`
-      );
-      clearOAuthTempCookies(res, cookieDomain);
-      return res;
-    }
-
-    // Case 3: New user SIGN UP with Google -> require password creation before entering portal
-    if (mode === "signup" && !existingProfile) {
+    // Case 1: Brand-new Google user coming from /login -> let them pick Family or Caregiver
+    if (isNewUser && mode === "login") {
       const metadata = data.user.user_metadata || {};
       const pendingPayload = JSON.stringify({
         userId: data.user.id,
         email: data.user.email || "",
-        fullName: metadata.full_name || metadata.name || (data.user.email ? data.user.email.split("@")[0] : "DomicCare User"),
-        avatarUrl: metadata.avatar_url || metadata.picture || "",
-        role: preferredRole,
+        fullName:
+          metadata.full_name ||
+          metadata.name ||
+          (data.user.email ? data.user.email.split("@")[0] : "DomicCare User"),
         accessToken: data.session.access_token,
         refreshToken: data.session.refresh_token || "",
         expiresIn: data.session.expires_in || 3600,
       });
 
-      const res = NextResponse.redirect(`${origin}/complete-google-signup`);
+      const res = NextResponse.redirect(`${origin}/choose-role`);
       clearOAuthTempCookies(res, cookieDomain);
       res.cookies.set(OAUTH_PENDING_COOKIE, pendingPayload, {
         httpOnly: true,
@@ -95,15 +79,28 @@ export async function GET(req: NextRequest) {
       return res;
     }
 
-    // Case 4: Existing user LOGIN with Google -> log straight into their dashboard
-    const dashboardPath = getDashboardPathForRole(existingProfile!.role);
+    // Case 2: Existing user tried to SIGN UP again -> direct them to log in
+    if (!isNewUser && mode === "signup") {
+      const res = NextResponse.redirect(
+        `${origin}/login?error=${encodeURIComponent("An account with this email already exists. Please log in instead.")}`
+      );
+      clearOAuthTempCookies(res, cookieDomain);
+      return res;
+    }
+
+    // Case 3: New user from /get-started (already chose role) OR existing user logging in
+    const resolvedRole = isNewUser
+      ? (await ensureProfileForOAuthUser(data.user, preferredRole, undefined, true)).role
+      : existingProfile!.role;
+
+    const dashboardPath = getDashboardPathForRole(resolvedRole);
     const response = NextResponse.redirect(`${origin}${dashboardPath}`);
 
     setAuthCookies(
       response,
       data.session.access_token,
       data.session.refresh_token || "",
-      existingProfile!.role,
+      resolvedRole,
       data.session.expires_in,
       cookieDomain
     );
