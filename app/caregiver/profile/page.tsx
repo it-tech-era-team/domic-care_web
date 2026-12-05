@@ -145,8 +145,8 @@ export default function CaregiverProfilePage() {
       dob,
       address: formattedAddress,
       city,
-      latitude: latitude ?? existingProfile?.latitude ?? 0,
-      longitude: longitude ?? existingProfile?.longitude ?? 0,
+      latitude: latitude ?? 0,
+      longitude: longitude ?? 0,
       services: selectedServices,
       availability,
     });
@@ -496,8 +496,8 @@ export default function CaregiverProfilePage() {
       dob,
       address: formattedAddress,
       city,
-      latitude: latitude ?? existingProfile?.latitude ?? 0,
-      longitude: longitude ?? existingProfile?.longitude ?? 0,
+      latitude: latitude ?? 0,
+      longitude: longitude ?? 0,
       services: selectedServices,
       availability,
       documents: finalDocs,
@@ -552,8 +552,8 @@ export default function CaregiverProfilePage() {
       dob,
       address: formattedAddress,
       city,
-      latitude: latitude ?? existingProfile?.latitude ?? 0,
-      longitude: longitude ?? existingProfile?.longitude ?? 0,
+      latitude: latitude ?? 0,
+      longitude: longitude ?? 0,
       services: selectedServices,
       availability,
     });
@@ -862,7 +862,11 @@ export default function CaregiverProfilePage() {
                   </div>
                   <AddressAutocompleteInput
                     value={address}
-                    onChange={setAddress}
+                    onChange={(val) => {
+                      setAddress(val);
+                      setLatitude(null);
+                      setLongitude(null);
+                    }}
                     onSelectSuggestion={(item) => {
                       if (item.city) setCity(item.city);
                       if (item.houseNumber) setStreetNumber(item.houseNumber);

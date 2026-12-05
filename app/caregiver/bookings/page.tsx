@@ -233,6 +233,7 @@ export default function CaregiverBookings() {
                     ${b.status === 'pending' && 'bg-amber-50 text-amber-800 border-amber-200'}
                     ${b.status === 'accepted' && 'bg-emerald-50 text-emerald-800 border-emerald-200'}
                     ${b.status === 'awaiting_payment' && 'bg-emerald-50 text-emerald-800 border-emerald-200'}
+                    ${b.status === 'awaiting_family_approval' && 'bg-amber-50 text-amber-800 border-amber-200'}
                     ${b.status === 'completed' && 'bg-blue-50 text-blue-700 border-blue-200'}
                     ${b.status === 'cancelled' && 'bg-rose-50 text-rose-800 border-rose-200'}
                     ${b.status === 'rejected' && 'bg-rose-50 text-rose-800 border-rose-200'}
@@ -240,6 +241,7 @@ export default function CaregiverBookings() {
                     {b.status === 'pending' && 'Awaiting Your Approval'}
                     {b.status === 'accepted' && 'Scheduled'}
                     {b.status === 'awaiting_payment' && 'Scheduled'}
+                    {b.status === 'awaiting_family_approval' && 'Awaiting Family Approval'}
                     {b.status === 'completed' && 'Completed'}
                     {b.status === 'cancelled' && 'Cancelled by family'}
                     {b.status === 'rejected' && 'Declined by you'}

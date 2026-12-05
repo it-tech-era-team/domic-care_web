@@ -6,7 +6,7 @@ import { useCareConnect, CaregiverProfile } from '@/context/useCareConnect';
 import {
   Users, Stethoscope, Calendar, DollarSign,
   Check, X, Eye, Clock, Activity, AlertCircle,
-  FileText, TrendingUp, TrendingDown, ArrowRight,
+  FileText, ArrowRight,
   FolderCheck, Sparkles, UserCheck, Loader2
 } from 'lucide-react';
 
@@ -39,12 +39,25 @@ export default function AdminDashboard() {
   const [newServiceName, setNewServiceName] = useState('');
   const [newServiceDesc, setNewServiceDesc] = useState('');
 
+  const [accountSummary, setAccountSummary] = useState<{
+    total: number;
+    admins: number;
+    caregivers: number;
+    users: number;
+  } | null>(null);
+
   // Platform Analytics calculations
-  const totalCaregiversCount = caregivers.length;
+  const totalCaregiversCount = accountSummary?.caregivers ?? caregivers.length;
   const approvedCaregivers = caregivers.filter(cg => cg.approvalStatus === 'approved');
-  const pendingCaregivers = caregivers.filter(cg => cg.approvalStatus === 'pending');
-  const activeBookingsCount = bookings.filter(b => b.status === 'accepted').length || 1;
-  const totalUsersCount = caregivers.length + 5; // Total accounts (simulated: caregivers + families + admins)
+  const pendingCaregivers = caregivers.filter(
+    (cg) => cg.approvalStatus === 'pending' || cg.documents?.some((d) => d.status === 'pending')
+  );
+  const activeBookingsCount = bookings.filter(b => b.status === 'accepted').length;
+  const pendingBookingsCount = bookings.filter(b => b.status === 'pending').length;
+  const completedBookingsCount = bookings.filter(b => b.status === 'completed').length;
+  const adminsCount = accountSummary?.admins ?? 0;
+  const familyUsersCount = accountSummary?.users ?? 0;
+  const totalUsersCount = accountSummary?.total ?? caregivers.length;
 
   const [realPlatformRevenue, setRealPlatformRevenue] = useState<number | null>(null);
 
@@ -57,7 +70,64 @@ export default function AdminDashboard() {
         }
       })
       .catch(() => {});
+
+    fetch('/api/admin/users', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.accountSummary) {
+          setAccountSummary(data.accountSummary);
+        }
+      })
+      .catch(() => {});
   }, []);
+
+  const donutSegments = useMemo(() => {
+    const denom = Math.max(1, totalUsersCount);
+    const adminPct = Math.round((adminsCount / denom) * 100);
+    const caregiverPct = Math.round((totalCaregiversCount / denom) * 100);
+    const userPct = Math.max(0, 100 - adminPct - caregiverPct);
+    return {
+      adminPct,
+      caregiverPct,
+      userPct,
+      caregiverOffset: -adminPct,
+      userOffset: -(adminPct + caregiverPct),
+    };
+  }, [adminsCount, totalCaregiversCount, totalUsersCount]);
+
+  const weeklyBookings = useMemo(() => {
+    const labels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const counts = [0, 0, 0, 0, 0, 0, 0];
+    const now = new Date();
+    const dayOfWeek = (now.getDay() + 6) % 7; // Mon = 0 .. Sun = 6
+    const startOfWeek = new Date(now);
+    startOfWeek.setHours(0, 0, 0, 0);
+    startOfWeek.setDate(now.getDate() - dayOfWeek);
+    const endOfWeek = new Date(startOfWeek);
+    endOfWeek.setDate(startOfWeek.getDate() + 7);
+
+    bookings.forEach((b) => {
+      const dateStr = b.createdAt || b.startDate;
+      if (!dateStr) return;
+      const d = new Date(dateStr);
+      if (Number.isNaN(d.getTime())) return;
+      if (d >= startOfWeek && d < endOfWeek) {
+        const idx = (d.getDay() + 6) % 7;
+        counts[idx] += 1;
+      }
+    });
+
+    const maxCount = Math.max(1, ...counts);
+    return {
+      totalThisWeek: counts.reduce((sum, c) => sum + c, 0),
+      days: labels.map((label, idx) => ({
+        label,
+        count: counts[idx],
+        isToday: idx === dayOfWeek,
+        heightPx: counts[idx] > 0 ? Math.max(12, Math.round((counts[idx] / maxCount) * 56)) : 6,
+      })),
+    };
+  }, [bookings]);
 
   const totalRevenue = useMemo(() => {
     if (realPlatformRevenue !== null) return realPlatformRevenue;
@@ -145,9 +215,8 @@ export default function AdminDashboard() {
             <div className="h-12 w-12 rounded-2xl bg-blue-50 text-blue-600 border border-blue-100 flex items-center justify-center font-bold shadow-2xs">
               <Users className="h-5.5 w-5.5" />
             </div>
-            <span className="inline-flex items-center gap-1 font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200 text-[10px] uppercase tracking-wider">
-              <TrendingUp className="h-3 w-3 text-emerald-600" />
-              <span>+16%</span>
+            <span className="rounded-full bg-blue-50 text-blue-700 border border-blue-200 px-3 py-1 text-[10px] font-extrabold uppercase tracking-wider">
+              {familyUsersCount} Families
             </span>
           </div>
           <div className="mt-4">
@@ -180,9 +249,8 @@ export default function AdminDashboard() {
             <div className="h-12 w-12 rounded-2xl bg-indigo-50 text-indigo-600 border border-indigo-100 flex items-center justify-center font-bold shadow-2xs">
               <Calendar className="h-5.5 w-5.5" />
             </div>
-            <span className="inline-flex items-center gap-1 font-bold text-amber-700 bg-amber-50 px-2.5 py-1 rounded-full border border-amber-200 text-[10px] uppercase tracking-wider">
-              <TrendingDown className="h-3 w-3 text-amber-600" />
-              <span>-10%</span>
+            <span className="rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 px-3 py-1 text-[10px] font-extrabold uppercase tracking-wider">
+              {pendingBookingsCount} Pending
             </span>
           </div>
           <div className="mt-4">
@@ -197,9 +265,8 @@ export default function AdminDashboard() {
             <div className="h-12 w-12 rounded-2xl bg-emerald-50 text-emerald-600 border border-emerald-100 flex items-center justify-center font-bold shadow-2xs">
               <DollarSign className="h-5.5 w-5.5" />
             </div>
-            <span className="inline-flex items-center gap-1 font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200 text-[10px] uppercase tracking-wider">
-              <TrendingUp className="h-3 w-3 text-emerald-600" />
-              <span>+25%</span>
+            <span className="rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 px-3 py-1 text-[10px] font-extrabold uppercase tracking-wider">
+              {completedBookingsCount} Completed
             </span>
           </div>
           <div className="mt-4">
@@ -441,23 +508,23 @@ export default function AdminDashboard() {
                       fill="none"
                       stroke="#2563eb"
                       strokeWidth="3.8"
-                      strokeDasharray="28, 100"
+                      strokeDasharray={`${donutSegments.adminPct}, 100`}
                     />
                     <path
                       d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
                       fill="none"
                       stroke="#0284c7"
                       strokeWidth="3.8"
-                      strokeDasharray="28, 100"
-                      strokeDashoffset="-28"
+                      strokeDasharray={`${donutSegments.caregiverPct}, 100`}
+                      strokeDashoffset={donutSegments.caregiverOffset}
                     />
                     <path
                       d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
                       fill="none"
                       stroke="#38bdf8"
                       strokeWidth="3.8"
-                      strokeDasharray="44, 100"
-                      strokeDashoffset="-56"
+                      strokeDasharray={`${donutSegments.userPct}, 100`}
+                      strokeDashoffset={donutSegments.userOffset}
                     />
                   </svg>
                   <div className="absolute text-center">
@@ -471,17 +538,17 @@ export default function AdminDashboard() {
                   <div className="flex items-center gap-2">
                     <span className="h-2.5 w-2.5 rounded-full bg-blue-600" />
                     <span className="text-slate-600 font-bold text-[11px]">Admins</span>
-                    <span className="font-extrabold text-slate-900 ml-auto">2</span>
+                    <span className="font-extrabold text-slate-900 ml-auto">{adminsCount}</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="h-2.5 w-2.5 rounded-full bg-sky-600" />
                     <span className="text-slate-600 font-bold text-[11px]">Caregivers</span>
-                    <span className="font-extrabold text-slate-900 ml-auto">2</span>
+                    <span className="font-extrabold text-slate-900 ml-auto">{totalCaregiversCount}</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="h-2.5 w-2.5 rounded-full bg-sky-400" />
                     <span className="text-slate-600 font-bold text-[11px]">Users</span>
-                    <span className="font-extrabold text-slate-900 ml-auto">3</span>
+                    <span className="font-extrabold text-slate-900 ml-auto">{familyUsersCount}</span>
                   </div>
                 </div>
               </div>
@@ -498,39 +565,26 @@ export default function AdminDashboard() {
                 <div className="flex items-baseline gap-2 mb-2">
                   <span className="text-2xl font-black text-slate-900">{activeBookingsCount}</span>
                   <span className="text-[10px] text-slate-500 font-bold">Active Bookings</span>
-                  <span className="text-[9px] font-extrabold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full ml-auto">↑ 10%</span>
+                  <span className="text-[9px] font-extrabold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full ml-auto">{weeklyBookings.totalThisWeek} This Week</span>
                 </div>
 
                 {/* Bar Chart Visual */}
                 <div className="h-20 flex items-end justify-between gap-2 pt-4 px-2 border-b border-slate-100">
-                  <div className="flex flex-col items-center gap-1 flex-1">
-                    <div className="w-full bg-slate-100 rounded-t h-4" />
-                    <span className="text-[9px] text-slate-500 font-bold">Mon</span>
-                  </div>
-                  <div className="flex flex-col items-center gap-1 flex-1">
-                    <div className="w-full bg-gradient-to-t from-blue-700 to-sky-500 rounded-t h-14 shadow-md shadow-blue-500/30" />
-                    <span className="text-[9px] text-blue-600 font-extrabold">Tue</span>
-                  </div>
-                  <div className="flex flex-col items-center gap-1 flex-1">
-                    <div className="w-full bg-slate-100 rounded-t h-6" />
-                    <span className="text-[9px] text-slate-500 font-bold">Wed</span>
-                  </div>
-                  <div className="flex flex-col items-center gap-1 flex-1">
-                    <div className="w-full bg-slate-100 rounded-t h-2" />
-                    <span className="text-[9px] text-slate-500 font-bold">Thu</span>
-                  </div>
-                  <div className="flex flex-col items-center gap-1 flex-1">
-                    <div className="w-full bg-slate-100 rounded-t h-5" />
-                    <span className="text-[9px] text-slate-500 font-bold">Fri</span>
-                  </div>
-                  <div className="flex flex-col items-center gap-1 flex-1">
-                    <div className="w-full bg-slate-100 rounded-t h-3" />
-                    <span className="text-[9px] text-slate-500 font-bold">Sat</span>
-                  </div>
-                  <div className="flex flex-col items-center gap-1 flex-1">
-                    <div className="w-full bg-slate-100 rounded-t h-2" />
-                    <span className="text-[9px] text-slate-500 font-bold">Sun</span>
-                  </div>
+                  {weeklyBookings.days.map((day) => (
+                    <div key={day.label} className="flex flex-col items-center gap-1 flex-1" title={`${day.label}: ${day.count} booking(s)`}>
+                      <div
+                        className={`w-full rounded-t transition-all ${
+                          day.count > 0 || day.isToday
+                            ? 'bg-gradient-to-t from-blue-700 to-sky-500 shadow-md shadow-blue-500/30'
+                            : 'bg-slate-100'
+                        }`}
+                        style={{ height: `${day.heightPx}px` }}
+                      />
+                      <span className={`text-[9px] ${day.isToday ? 'text-blue-600 font-extrabold' : 'text-slate-500 font-bold'}`}>
+                        {day.label}
+                      </span>
+                    </div>
+                  ))}
                 </div>
               </div>
             </div>
@@ -553,75 +607,34 @@ export default function AdminDashboard() {
 
               {/* Audit Log entries */}
               <div className="space-y-3.5 mt-4 max-h-[420px] overflow-y-auto pr-1">
-
-                {/* Entry 1 */}
-                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-1.5 hover:border-blue-300 transition-colors">
-                  <div className="flex justify-between items-center text-[10px] font-black">
-                    <span className="text-emerald-700 flex items-center gap-1.5">
-                      <span className="h-4 w-4 bg-emerald-100 border border-emerald-300 rounded-full flex items-center justify-center text-emerald-700">✓</span>
-                      Approved Caregiver Profile
-                    </span>
-                    <span className="text-slate-500 font-bold">Jul 22, 03:45 PM</span>
+                {adminLogs.length === 0 ? (
+                  <div className="py-16 text-center space-y-2">
+                    <Activity className="h-8 w-8 text-slate-300 mx-auto" />
+                    <p className="text-xs font-bold text-slate-500">No admin audit logs recorded yet</p>
                   </div>
-                  <p className="text-[11px] text-slate-700 font-medium leading-normal">
-                    Verified and authorized registration profile for <span className="font-bold text-slate-900">Sarah Jenkins</span>.
-                  </p>
-                </div>
-
-                {/* Entry 2 */}
-                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-1.5 hover:border-blue-300 transition-colors">
-                  <div className="flex justify-between items-center text-[10px] font-black">
-                    <span className="text-blue-700 flex items-center gap-1.5">
-                      <span className="h-4 w-4 bg-blue-100 border border-blue-300 rounded-full flex items-center justify-center text-blue-700">❖</span>
-                      Added Service Type: Elder care
-                    </span>
-                    <span className="text-slate-500 font-bold">Jul 22, 03:42 PM</span>
-                  </div>
-                  <p className="text-[11px] text-slate-700 font-medium leading-normal">
-                    Verified and authorized registration profile for marketplace category.
-                  </p>
-                </div>
-
-                {/* Entry 3 */}
-                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-1.5 hover:border-blue-300 transition-colors">
-                  <div className="flex justify-between items-center text-[10px] font-black">
-                    <span className="text-blue-600 flex items-center gap-1.5">
-                      <span className="h-4 w-4 bg-blue-100 border border-blue-300 rounded-full flex items-center justify-center text-blue-600">+</span>
-                      Added Service Type: Physiotherapy
-                    </span>
-                    <span className="text-slate-500 font-bold">Jul 22, 03:41 PM</span>
-                  </div>
-                  <p className="text-[11px] text-slate-700 font-medium leading-normal">
-                    Verified and authorized registration profile for specialized support.
-                  </p>
-                </div>
-
-                {/* Entry 4 */}
-                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-1.5 hover:border-blue-300 transition-colors">
-                  <div className="flex justify-between items-center text-[10px] font-black">
-                    <span className="text-rose-600 flex items-center gap-1.5">
-                      <span className="h-4 w-4 bg-rose-100 border border-rose-300 rounded-full flex items-center justify-center text-rose-600">✕</span>
-                      Deleted Service Type: Nursing
-                    </span>
-                    <span className="text-slate-500 font-bold">Jul 22, 03:39 PM</span>
-                  </div>
-                  <p className="text-[11px] text-slate-700 font-medium leading-normal">
-                    Service type has been removed from marketplace directory.
-                  </p>
-                </div>
-
-                {/* Dynamic Session Logs */}
-                {adminLogs.map((log) => (
-                  <div key={log.id} className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-1.5">
-                    <div className="flex justify-between items-center text-[10px] font-black">
-                      <span className="text-blue-600">{log.action}</span>
-                      <span className="text-slate-500">{formatDate(log.createdAt)}</span>
+                ) : (
+                  adminLogs.slice(0, 6).map((log) => (
+                    <div key={log.id} className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-1.5 hover:border-blue-300 transition-colors">
+                      <div className="flex justify-between items-center text-[10px] font-black gap-2">
+                        <span className="text-blue-700 truncate">{log.action}</span>
+                        <span className="text-slate-500 font-bold shrink-0">{formatDate(log.createdAt)}</span>
+                      </div>
+                      <p className="text-[11px] text-slate-700 font-medium leading-normal">
+                        {log.adminName ? (
+                          <>By <span className="font-bold text-slate-900">{log.adminName}</span></>
+                        ) : (
+                          'Admin action recorded'
+                        )}
+                        {log.targetName ? (
+                          <> for <span className="text-blue-700 font-bold">{log.targetName}</span></>
+                        ) : log.targetId ? (
+                          <> (ID: <span className="font-mono text-[10px] text-slate-600">{log.targetId.slice(0, 8)}</span>)</>
+                        ) : null}
+                        .
+                      </p>
                     </div>
-                    <p className="text-[11px] text-slate-700 font-medium leading-normal">
-                      Target action completed for <span className="text-blue-700 font-bold">{log.targetName}</span>.
-                    </p>
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
             </div>
 
@@ -777,77 +790,37 @@ export default function AdminDashboard() {
 
             {/* Logs List */}
             <div className="space-y-4 overflow-y-auto flex-grow pr-2">
-              {/* Entry 1 */}
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2 hover:border-blue-300 transition-colors">
-                <div className="flex justify-between items-center text-xs font-black">
-                  <span className="text-emerald-700 flex items-center gap-2">
-                    <span className="h-5 w-5 bg-emerald-100 border border-emerald-300 rounded-full flex items-center justify-center text-emerald-700">✓</span>
-                    Approved Caregiver Profile
-                  </span>
-                  <span className="text-slate-500 font-bold">Jul 22, 03:45 PM</span>
+              {adminLogs.length === 0 ? (
+                <div className="py-16 text-center space-y-2">
+                  <Activity className="h-10 w-10 text-slate-300 mx-auto" />
+                  <p className="text-sm font-bold text-slate-500">No admin audit logs recorded yet.</p>
                 </div>
-                <p className="text-sm text-slate-700 font-medium leading-normal pl-7">
-                  Verified and authorized registration profile for <span className="font-bold text-slate-900">Sarah Jenkins</span>.
-                </p>
-              </div>
-
-              {/* Entry 2 */}
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2 hover:border-blue-300 transition-colors">
-                <div className="flex justify-between items-center text-xs font-black">
-                  <span className="text-blue-700 flex items-center gap-2">
-                    <span className="h-5 w-5 bg-blue-100 border border-blue-300 rounded-full flex items-center justify-center text-blue-700">❖</span>
-                    Added Service Type: Elder care
-                  </span>
-                  <span className="text-slate-500 font-bold">Jul 22, 03:42 PM</span>
-                </div>
-                <p className="text-sm text-slate-700 font-medium leading-normal pl-7">
-                  Verified and authorized registration profile for marketplace category.
-                </p>
-              </div>
-
-              {/* Entry 3 */}
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2 hover:border-blue-300 transition-colors">
-                <div className="flex justify-between items-center text-xs font-black">
-                  <span className="text-blue-600 flex items-center gap-2">
-                    <span className="h-5 w-5 bg-blue-100 border border-blue-300 rounded-full flex items-center justify-center text-blue-600">+</span>
-                    Added Service Type: Physiotherapy
-                  </span>
-                  <span className="text-slate-500 font-bold">Jul 22, 03:41 PM</span>
-                </div>
-                <p className="text-sm text-slate-700 font-medium leading-normal pl-7">
-                  Verified and authorized registration profile for specialized support.
-                </p>
-              </div>
-
-              {/* Entry 4 */}
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2 hover:border-blue-300 transition-colors">
-                <div className="flex justify-between items-center text-xs font-black">
-                  <span className="text-rose-600 flex items-center gap-2">
-                    <span className="h-5 w-5 bg-rose-100 border border-rose-300 rounded-full flex items-center justify-center text-rose-600">✕</span>
-                    Deleted Service Type: Nursing
-                  </span>
-                  <span className="text-slate-500 font-bold">Jul 22, 03:39 PM</span>
-                </div>
-                <p className="text-sm text-slate-700 font-medium leading-normal pl-7">
-                  Service type has been removed from marketplace directory.
-                </p>
-              </div>
-
-              {/* Dynamic Session Logs */}
-              {adminLogs.map((log) => (
-                <div key={log.id} className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
-                  <div className="flex justify-between items-center text-xs font-black">
-                    <span className="text-blue-600 flex items-center gap-2">
-                      <span className="h-5 w-5 bg-blue-100 border border-blue-300 rounded-full flex items-center justify-center text-blue-600">i</span>
-                      {log.action}
-                    </span>
-                    <span className="text-slate-500 font-bold">{formatDate(log.createdAt)}</span>
+              ) : (
+                adminLogs.map((log) => (
+                  <div key={log.id} className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+                    <div className="flex justify-between items-center text-xs font-black gap-2">
+                      <span className="text-blue-600 flex items-center gap-2">
+                        <span className="h-5 w-5 bg-blue-100 border border-blue-300 rounded-full flex items-center justify-center text-blue-600">i</span>
+                        {log.action}
+                      </span>
+                      <span className="text-slate-500 font-bold shrink-0">{formatDate(log.createdAt)}</span>
+                    </div>
+                    <p className="text-sm text-slate-700 font-medium leading-normal pl-7">
+                      {log.adminName ? (
+                        <>By <span className="font-bold text-slate-900">{log.adminName}</span></>
+                      ) : (
+                        'Admin action recorded'
+                      )}
+                      {log.targetName ? (
+                        <> for <span className="text-blue-700 font-bold">{log.targetName}</span></>
+                      ) : log.targetId ? (
+                        <> (ID: <span className="font-mono text-xs text-slate-600">{log.targetId.slice(0, 8)}</span>)</>
+                      ) : null}
+                      .
+                    </p>
                   </div>
-                  <p className="text-sm text-slate-700 font-medium leading-normal pl-7">
-                    Target action completed for <span className="text-blue-700 font-bold">{log.targetName}</span>.
-                  </p>
-                </div>
-              ))}
+                ))
+              )}
             </div>
           </div>
         </div>

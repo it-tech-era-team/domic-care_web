@@ -576,11 +576,16 @@ export default function CaregiverWalletPage() {
         {chartBars.length === 0 ? (
           <p className="py-10 text-center text-xs font-semibold text-slate-400">No earnings data for selected range.</p>
         ) : (
-          <div className="flex h-44 items-end gap-3 pt-4">
+          <div className="flex items-end gap-4 border-b border-slate-200/80 pt-6 pb-2 px-2">
             {chartBars.map((b) => (
-              <div key={b.label} className="flex flex-1 flex-col items-center gap-1.5">
-                <span className="text-[11px] font-bold text-slate-600">{fmtCents(b.cents)}</span>
-                <div className="w-full max-w-[44px] rounded-t-xl bg-blue-600/90 transition-all" style={{ height: `${b.pct}%` }} />
+              <div key={b.label} className="flex flex-1 flex-col items-center gap-2 min-w-[48px]">
+                <span className="text-[11px] font-extrabold text-slate-700">{fmtCents(b.cents)}</span>
+                <div className="flex h-36 w-full max-w-[52px] items-end justify-center rounded-xl bg-slate-50 p-1">
+                  <div
+                    className="w-full rounded-lg bg-gradient-to-t from-blue-600 to-indigo-500 shadow-xs transition-all duration-300"
+                    style={{ height: `${b.pct}%` }}
+                  />
+                </div>
                 <span className="text-[10px] font-bold text-slate-400">{b.label}</span>
               </div>
             ))}

@@ -124,7 +124,19 @@ export async function GET(req: NextRequest) {
       };
     });
 
-    return NextResponse.json({ users: formattedUsers });
+    const { data: allProfilesData } = await supabase
+      .from("profiles")
+      .select("role, is_deleted");
+
+    const activeProfiles = (allProfilesData || []).filter((p: any) => !p.is_deleted);
+    const accountSummary = {
+      total: activeProfiles.length,
+      admins: activeProfiles.filter((p: any) => p.role === "admin").length,
+      caregivers: activeProfiles.filter((p: any) => p.role === "caregiver").length,
+      users: activeProfiles.filter((p: any) => p.role === "user").length,
+    };
+
+    return NextResponse.json({ users: formattedUsers, accountSummary });
   } catch (err) {
     console.error("[GET /api/admin/users]", err);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });

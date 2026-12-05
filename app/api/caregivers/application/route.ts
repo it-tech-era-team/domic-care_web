@@ -64,6 +64,22 @@ export async function POST(req: NextRequest) {
           type: "approval_update",
           is_read: false,
         });
+        const { data: admins } = await supabase
+          .from("profiles")
+          .select("id")
+          .eq("role", "admin")
+          .eq("is_deleted", false);
+        if (admins && admins.length > 0) {
+          await supabase.from("notifications").insert(
+            admins.map((a) => ({
+              user_id: a.id,
+              title: "New Caregiver Credentials Submitted",
+              message: `${user.fullName || "A caregiver"} uploaded new verification documents for review.`,
+              type: "approval_update",
+              is_read: false,
+            }))
+          );
+        }
         if (user.email) {
           try {
             await sendCaregiverApplicationPendingEmail({
@@ -115,7 +131,7 @@ export async function POST(req: NextRequest) {
       return apiError("UPDATE_FAILED", "Failed to submit application.", 500, updateError);
     }
 
-    // 5. Create notification for the caregiver
+    // 5. Create notification for the caregiver and admins
     await supabase.from("notifications").insert({
       user_id: user.id,
       title: "Application Submitted",
@@ -123,6 +139,22 @@ export async function POST(req: NextRequest) {
       type: "approval_update",
       is_read: false,
     });
+    const { data: admins } = await supabase
+      .from("profiles")
+      .select("id")
+      .eq("role", "admin")
+      .eq("is_deleted", false);
+    if (admins && admins.length > 0) {
+      await supabase.from("notifications").insert(
+        admins.map((a) => ({
+          user_id: a.id,
+          title: "New Caregiver Application",
+          message: `${user.fullName || "A caregiver"} submitted an application for verification review.`,
+          type: "approval_update",
+          is_read: false,
+        }))
+      );
+    }
 
     // 6. Send pending application review confirmation email to the provider
     if (user.email) {

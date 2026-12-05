@@ -8,7 +8,7 @@ export async function POST(req: NextRequest) {
 
     if (!refreshToken) {
       const res = NextResponse.json({ user: null }, { status: 200 });
-      clearAuthCookies(res);
+      clearAuthCookies(res, req);
       return res;
     }
 
@@ -19,7 +19,7 @@ export async function POST(req: NextRequest) {
 
     if (error || !data.session || !data.user) {
       const res = NextResponse.json({ user: null }, { status: 200 });
-      clearAuthCookies(res);
+      clearAuthCookies(res, req);
       return res;
     }
 
@@ -50,7 +50,8 @@ export async function POST(req: NextRequest) {
       data.session.access_token,
       data.session.refresh_token,
       role,
-      data.session.expires_in
+      data.session.expires_in,
+      req
     );
 
     return response;

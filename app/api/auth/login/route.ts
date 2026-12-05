@@ -99,7 +99,8 @@ export async function POST(req: NextRequest) {
       data.session.access_token,
       data.session.refresh_token,
       role,
-      data.session.expires_in
+      data.session.expires_in,
+      req
     );
 
     return response;

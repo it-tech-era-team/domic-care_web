@@ -7,7 +7,7 @@ export async function GET(req: NextRequest) {
   const result = await verifyRequestSessionDetails(req);
   if (!result.user) {
     const response = NextResponse.json({ user: null }, { status: 200 });
-    clearAuthCookies(response);
+    clearAuthCookies(response, req);
     return response;
   }
 
@@ -18,7 +18,8 @@ export async function GET(req: NextRequest) {
       result.refreshedTokens.accessToken,
       result.refreshedTokens.refreshToken,
       result.refreshedTokens.role,
-      result.refreshedTokens.expiresIn
+      result.refreshedTokens.expiresIn,
+      req
     );
   }
   return response;

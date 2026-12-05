@@ -70,7 +70,11 @@ export default function AdminVerificationsPage() {
       const res = await fetch("/api/admin/caregivers");
       const json = await res.json();
       const list = json.caregivers || json.data?.caregivers || [];
-      const pending = list.filter((cg: any) => cg.approvalStatus === "pending");
+      const pending = list.filter(
+        (cg: any) =>
+          cg.approvalStatus === "pending" ||
+          (cg.documents || []).some((d: any) => d.status === "pending")
+      );
       setCaregivers(pending);
     } catch (e) {
       console.error("Failed to load verifications:", e);

@@ -20,15 +20,33 @@ export interface VerifySessionResult {
   } | null;
 }
 
+export function resolveCookieDomain(req?: NextRequest): string | undefined {
+  if (!req) return undefined;
+  const host = (req.headers.get("x-forwarded-host") || req.headers.get("host") || "").split(":")[0].toLowerCase();
+  if (host === "domiccare.com" || host.endsWith(".domiccare.com")) {
+    return ".domiccare.com";
+  }
+  return undefined;
+}
+
 export function setAuthCookies(
   response: NextResponse,
   accessToken: string,
   refreshToken: string,
   role: string,
   expiresIn: number = 3600 * 24 * 7,
-  domain?: string
+  domainOrReq?: string | NextRequest
 ) {
+  const domain = typeof domainOrReq === "string" ? domainOrReq : resolveCookieDomain(domainOrReq);
   const domainOpt = domain ? { domain } : {};
+
+  // If setting on shared domain, clear any stale host-only cookie duplicates first
+  if (domain) {
+    response.cookies.set("token", "", { maxAge: 0, path: "/" });
+    response.cookies.set("refresh_token", "", { maxAge: 0, path: "/" });
+    response.cookies.set("user_role", "", { maxAge: 0, path: "/" });
+  }
+
   response.cookies.set("token", accessToken, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
@@ -57,10 +75,17 @@ export function setAuthCookies(
   });
 }
 
-export function clearAuthCookies(response: NextResponse) {
+export function clearAuthCookies(response: NextResponse, req?: NextRequest) {
   response.cookies.set("token", "", { maxAge: 0, path: "/" });
   response.cookies.set("refresh_token", "", { maxAge: 0, path: "/" });
   response.cookies.set("user_role", "", { maxAge: 0, path: "/" });
+
+  const domain = resolveCookieDomain(req);
+  if (domain) {
+    response.cookies.set("token", "", { maxAge: 0, path: "/", domain });
+    response.cookies.set("refresh_token", "", { maxAge: 0, path: "/", domain });
+    response.cookies.set("user_role", "", { maxAge: 0, path: "/", domain });
+  }
 }
 
 export async function verifyRequestSessionDetails(

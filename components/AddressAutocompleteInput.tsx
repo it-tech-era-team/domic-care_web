@@ -103,6 +103,7 @@ export default function AddressAutocompleteInput({
         <input
           type="text"
           id={id}
+          autoComplete="off"
           required={required}
           disabled={disabled}
           value={value}
