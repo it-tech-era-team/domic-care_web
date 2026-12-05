@@ -9,6 +9,7 @@ interface NominatimPlace {
   lat: string;
   lon: string;
   address?: {
+    house_number?: string;
     road?: string;
     suburb?: string;
     city?: string;
@@ -33,13 +34,16 @@ export async function GET(req: NextRequest) {
       return apiSuccess([]);
     }
 
-    // Call OpenStreetMap Nominatim with Bulgarian bias, language preference, and polite User-Agent
+    // Call OpenStreetMap Nominatim globally (no countrycodes restriction) with language preference
     const nominatimUrl = new URL("https://nominatim.openstreetmap.org/search");
     nominatimUrl.searchParams.set("q", query);
     nominatimUrl.searchParams.set("format", "json");
     nominatimUrl.searchParams.set("addressdetails", "1");
-    nominatimUrl.searchParams.set("countrycodes", "bg");
-    nominatimUrl.searchParams.set("limit", "5");
+    const countryFilter = searchParams.get("country")?.trim().toLowerCase();
+    if (countryFilter && /^[a-z]{2}(,[a-z]{2})*$/.test(countryFilter)) {
+      nominatimUrl.searchParams.set("countrycodes", countryFilter);
+    }
+    nominatimUrl.searchParams.set("limit", "8");
     nominatimUrl.searchParams.set("accept-language", lang);
 
     const res = await fetch(nominatimUrl.toString(), {
@@ -69,11 +73,17 @@ export async function GET(req: NextRequest) {
         item.address?.municipality ||
         "";
       const street = item.address?.road || "";
+      const houseNumber = item.address?.house_number || "";
+      const postalCode = item.address?.postcode || "";
+      const country = item.address?.country || "";
       return {
         id: String(item.place_id),
         displayName: item.display_name,
         city,
         street,
+        houseNumber,
+        postalCode,
+        country,
         latitude: parseFloat(item.lat),
         longitude: parseFloat(item.lon),
       };

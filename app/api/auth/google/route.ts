@@ -1,23 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
 import { apiSuccess, apiError } from "@/lib/api-response";
+import { createPkceSupabaseClient, applyPkceCookie } from "@/lib/google-auth";
 
 export async function GET(req: NextRequest) {
   try {
-    const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-    const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
+    const cookieJar: Record<string, string> = {};
+    const supabase = createPkceSupabaseClient(req, cookieJar);
 
-    const supabase = createClient(url, key, {
-      auth: { persistSession: false },
-    });
-
-    const origin = req.headers.get("origin") || process.env.NEXT_PUBLIC_APP_URL || "https://domiccare.com";
+    const origin = req.nextUrl.origin || process.env.NEXT_PUBLIC_APP_URL || "https://domiccare.com";
+    const role = req.nextUrl.searchParams.get("role") === "caregiver" ? "caregiver" : "user";
     const redirectTo = `${origin}/api/auth/callback`;
 
     const { data, error } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: {
         redirectTo,
+        queryParams: {
+          prompt: "select_account",
+        },
       },
     });
 
@@ -26,11 +26,12 @@ export async function GET(req: NextRequest) {
     }
 
     const wantsJson = req.headers.get("accept")?.includes("application/json");
-    if (wantsJson) {
-      return apiSuccess({ url: data.url });
-    }
+    const response = wantsJson
+      ? apiSuccess({ url: data.url })
+      : NextResponse.redirect(data.url);
 
-    return NextResponse.redirect(data.url);
+    applyPkceCookie(response, cookieJar, role);
+    return response;
   } catch (err: any) {
     return apiError("INTERNAL_ERROR", "Error initiating Google authentication.", 500, err);
   }

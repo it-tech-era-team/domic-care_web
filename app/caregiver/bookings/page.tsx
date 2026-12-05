@@ -4,6 +4,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { useCareConnect, Booking } from '@/context/useCareConnect';
+import { formatCurrency } from '@/lib/currency';
 import {
   Calendar, Clock, Star, AlertTriangle, CheckCircle2,
   XCircle, ChevronRight, MessageSquare, ClipboardList, MapPin,
@@ -143,29 +144,39 @@ export default function CaregiverBookings() {
           filteredBookings.map((b) => (
             <div
               key={b.id}
-              className="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 shadow-xs hover:border-blue-300 hover:shadow-md transition-all flex flex-col md:flex-row md:items-start justify-between gap-6 text-slate-900"
+              className="bg-white rounded-3xl border border-slate-200/90 p-5 sm:p-6 shadow-xs hover:border-blue-300 hover:shadow-lg hover:shadow-blue-500/5 transition-all flex flex-col md:flex-row md:items-start justify-between gap-5 text-slate-900"
             >
               {/* Left family details */}
-              <div className="flex items-start gap-4">
+              <div className="flex items-start gap-4 flex-1 min-w-0">
                 <img
                   src={b.userAvatar || `https://api.dicebear.com/7.x/adventurer/svg?seed=${encodeURIComponent(b.userFullName || 'Client')}`}
                   alt={b.userFullName}
-                  className="h-12 w-12 rounded-2xl object-cover border-2 border-slate-200 shadow-xs bg-slate-100 shrink-0"
+                  className="h-14 w-14 rounded-2xl object-cover border-2 border-slate-100 shadow-xs bg-slate-100 shrink-0"
                 />
-                <div className="space-y-1.5">
-                  <span className="block font-black text-slate-900 text-base">Client: {b.userFullName}</span>
-                  <span className="inline-flex rounded-lg bg-blue-50 text-blue-700 border border-blue-200 px-2.5 py-0.5 text-[10px] font-bold">
-                    {b.serviceName} Care
-                  </span>
+                <div className="space-y-2 min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-black text-slate-900 text-base">Client: {b.userFullName}</span>
+                    <span className="inline-flex rounded-lg bg-blue-50 text-blue-700 border border-blue-200 px-2.5 py-0.5 text-[10px] font-bold">
+                      {b.serviceName} Care
+                    </span>
+                    {(b.totalAmount || b.caregiverPayout) ? (
+                      <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-black">
+                        Est. Total: {formatCurrency(b.totalAmount || b.caregiverPayout)}
+                        {b.caregiverPayout && b.totalAmount && b.caregiverPayout !== b.totalAmount
+                          ? ` (Your Payout: ${formatCurrency(b.caregiverPayout)})`
+                          : ''}
+                      </span>
+                    ) : null}
+                  </div>
                   
                   {b.notes && (
-                    <p className="text-xs text-slate-700 leading-relaxed font-medium bg-slate-50 border border-slate-200 rounded-xl p-3 max-w-lg mt-2">
+                    <p className="text-xs text-slate-700 leading-relaxed font-medium bg-slate-50 border border-slate-200/80 rounded-xl p-3 max-w-xl">
                       <strong className="text-slate-900 font-bold">Client notes:</strong> &ldquo;{b.notes}&rdquo;
                     </p>
                   )}
                   {b.location && (
-                    <div className="flex items-center gap-1.5 text-xs text-slate-600 font-medium mt-2">
-                      <MapPin className="h-4 w-4 text-blue-500" />
+                    <div className="flex items-start gap-1.5 text-xs text-slate-600 font-medium">
+                      <MapPin className="h-4 w-4 text-blue-500 shrink-0 mt-0.5" />
                       <span><strong className="text-slate-900 font-bold">Location:</strong> {b.location}</span>
                     </div>
                   )}

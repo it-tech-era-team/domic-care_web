@@ -67,8 +67,8 @@ export async function POST(
       hourly_rate: 25.00,
       gender: "Other",
       date_of_birth: "1990-01-01",
-      address: "Main Street",
-      city: "Sofia",
+      address: "",
+      city: "",
       approval_status: "pending",
       updated_at: new Date().toISOString(),
     }, { onConflict: "id", ignoreDuplicates: true });

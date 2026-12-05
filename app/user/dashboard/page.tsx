@@ -36,6 +36,8 @@ export default function UserDashboard() {
     markNotificationRead,
     createConversation,
     updateBookingStatus,
+    approveJobCompletion,
+    reportJobIssue,
     refreshData
   } = useCareConnect();
 
@@ -43,6 +45,7 @@ export default function UserDashboard() {
   const [pendingPopupBooking, setPendingPopupBooking] = useState<Booking | null>(null);
   const [payBooking, setPayBooking] = useState<Booking | null>(null);
   const [isCancelling, setIsCancelling] = useState(false);
+  const [approvingId, setApprovingId] = useState<string | null>(null);
   const [dismissedBookingIds, setDismissedBookingIds] = useState<string[]>([]);
   const [mounted, setMounted] = useState(false);
 
@@ -108,31 +111,33 @@ export default function UserDashboard() {
     );
   }
 
-  // Calculations
+  // Calculations (100% real data, zero demo fallbacks)
   const activeRequests = userBookings.filter((b) => b.status === 'pending');
   const upcomingCare = userBookings.filter((b) => b.status === 'accepted');
+  const completionApprovals = userBookings.filter((b) => b.status === 'awaiting_family_approval');
+
+  const oneWeekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  const upcomingThisWeek = upcomingCare.filter((b) => new Date(b.createdAt).getTime() >= oneWeekAgo).length;
+  const totalUnreadMessages = conversations.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
+  const verifiedCaregiversCount = caregivers.filter((c) => c.approvalStatus === 'approved').length;
+
+  const myNotifications = useMemo(() => {
+    return notifications
+      .filter((n) => n.userId === currentUser.id)
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }, [notifications, currentUser.id]);
+  const unreadNotificationsCount = myNotifications.filter((n) => !n.isRead).length;
 
   const getCaregiverAvatar = (avatarUrl?: string, fullName?: string) => {
     if (avatarUrl && avatarUrl.trim() !== '' && !avatarUrl.includes('Background%20images') && !avatarUrl.includes('Background images')) {
       return avatarUrl;
     }
-    const matched = caregivers.find(c => c.fullName.toLowerCase().includes((fullName || 'fahad').toLowerCase()));
+    const matched = caregivers.find((c) => fullName && c.fullName.toLowerCase().includes(fullName.toLowerCase()));
     if (matched?.avatarUrl) return matched.avatarUrl;
-    return `https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80`;
+    return `https://api.dicebear.com/7.x/adventurer/svg?seed=${encodeURIComponent(fullName || 'Caregiver')}`;
   };
 
-  const displayAppointments = upcomingCare.length > 0 ? upcomingCare : [
-    {
-      id: 'demo-1',
-      caregiverId: 'cg-1',
-      caregiverFullName: 'fahad',
-      caregiverAvatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
-      serviceName: 'Elder Care',
-      startDate: '2028-08-31T19:49:00Z',
-      endDate: '2028-08-31T21:50:00Z',
-      status: 'accepted'
-    }
-  ];
+  const displayAppointments = upcomingCare;
 
   const getGreeting = () => {
     const hr = new Date().getHours();
@@ -165,6 +170,58 @@ export default function UserDashboard() {
     <div className="min-h-screen bg-[#f4f7fc] text-slate-900 pb-12 animate-fade-in w-full overflow-x-hidden">
       <div className="mx-auto max-w-[1440px] px-0 sm:px-2 md:px-4 space-y-6">
         
+        {/* Job Completion Approval Banner */}
+        {completionApprovals.length > 0 && (
+          <div className="rounded-3xl bg-gradient-to-r from-emerald-500/10 via-teal-500/10 to-blue-500/10 border-2 border-emerald-300/80 p-4 sm:p-6 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 animate-fade-in">
+            <div className="flex items-start sm:items-center gap-3 sm:gap-4 min-w-0 flex-1">
+              <div className="h-10 w-10 sm:h-12 sm:w-12 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-md shadow-emerald-500/20">
+                <ClipboardCheck className="h-5 w-5 sm:h-6 sm:w-6" />
+              </div>
+              <div className="space-y-1 min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-extrabold text-slate-900 text-sm sm:text-base">
+                    Confirm Job Completion ({completionApprovals.length})
+                  </span>
+                  <span className="bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full">
+                    Release Payment
+                  </span>
+                </div>
+                <p className="text-xs text-slate-600 font-medium">
+                  Did <span className="font-bold text-slate-900">{completionApprovals[0].caregiverFullName}</span> complete{' '}
+                  <span className="font-bold text-slate-900">{completionApprovals[0].serviceName}</span>? Approve to release ${(completionApprovals[0].totalAmount || 0).toFixed(2)} USD.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                disabled={approvingId === completionApprovals[0].id}
+                onClick={async () => {
+                  const reason = window.prompt('Describe the issue with this completed job:');
+                  if (reason && reason.trim()) {
+                    setApprovingId(completionApprovals[0].id);
+                    await reportJobIssue(completionApprovals[0].id, reason.trim());
+                    setApprovingId(null);
+                  }
+                }}
+                className="px-4 py-2.5 rounded-xl bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 font-bold text-xs cursor-pointer disabled:opacity-60"
+              >
+                Report Issue
+              </button>
+              <button
+                disabled={approvingId === completionApprovals[0].id}
+                onClick={async () => {
+                  setApprovingId(completionApprovals[0].id);
+                  await approveJobCompletion(completionApprovals[0].id);
+                  setApprovingId(null);
+                }}
+                className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-md cursor-pointer disabled:opacity-60"
+              >
+                {approvingId === completionApprovals[0].id ? 'Releasing...' : 'Approve & Release Payment'}
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Pending Payment Notification Banner */}
         {pendingPaymentBookings.length > 0 && (
           <div className="rounded-3xl bg-gradient-to-r from-amber-500/10 via-purple-500/10 to-blue-500/10 border-2 border-amber-300/80 p-4 sm:p-6 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 animate-fade-in">
@@ -254,9 +311,9 @@ export default function UserDashboard() {
             <div className="relative z-10 mt-4">
               <span className="text-xs font-bold text-slate-600 block mb-1">Confirmed Appointments</span>
               <div className="flex items-baseline justify-between flex-wrap gap-1.5">
-                <span className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">{upcomingCare.length || 1}</span>
+                <span className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">{upcomingCare.length}</span>
                 <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200 shrink-0">
-                  <span>+0 this week</span>
+                  <span>+{upcomingThisWeek} this week</span>
                 </span>
               </div>
             </div>
@@ -273,11 +330,11 @@ export default function UserDashboard() {
               </Link>
             </div>
             <div className="relative z-10 mt-4">
-              <span className="text-xs font-bold text-slate-600 block mb-1">Pending Approval Requests</span>
+              <span className="text-xs font-bold text-slate-600 block mb-1">Pending Requests &amp; Approvals</span>
               <div className="flex items-baseline justify-between flex-wrap gap-1.5">
-                <span className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">{activeRequests.length}</span>
+                <span className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">{activeRequests.length + completionApprovals.length}</span>
                 <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-600 bg-amber-50 px-2.5 py-0.5 rounded-full border border-amber-200 shrink-0">
-                  <span>No action required</span>
+                  <span>{completionApprovals.length > 0 ? `${completionApprovals.length} approval due` : activeRequests.length > 0 ? 'Awaiting caregiver' : 'No action required'}</span>
                 </span>
               </div>
             </div>
@@ -294,11 +351,11 @@ export default function UserDashboard() {
               </Link>
             </div>
             <div className="relative z-10 mt-4">
-              <span className="text-xs font-bold text-slate-600 block mb-1">Audited Network Caregivers</span>
+              <span className="text-xs font-bold text-slate-600 block mb-1">Verified Network Caregivers</span>
               <div className="flex items-baseline justify-between flex-wrap gap-1.5">
-                <span className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">100%</span>
+                <span className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">{verifiedCaregiversCount}</span>
                 <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200 shrink-0">
-                  <span>All verified</span>
+                  <span>{caregivers.length > 0 ? `${Math.round((verifiedCaregiversCount / caregivers.length) * 100)}% verified` : 'Available now'}</span>
                 </span>
               </div>
             </div>
@@ -317,9 +374,9 @@ export default function UserDashboard() {
             <div className="relative z-10 mt-4">
               <span className="text-xs font-bold text-slate-600 block mb-1">Active Messaging Channels</span>
               <div className="flex items-baseline justify-between flex-wrap gap-1.5">
-                <span className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">{conversations.length || 1}</span>
+                <span className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">{conversations.length}</span>
                 <span className="inline-flex items-center gap-1 text-[11px] font-bold text-purple-600 bg-purple-50 px-2.5 py-0.5 rounded-full border border-purple-200 shrink-0">
-                  <span>+0 this week</span>
+                  <span>{totalUnreadMessages > 0 ? `${totalUnreadMessages} unread` : 'All read'}</span>
                 </span>
               </div>
             </div>
@@ -351,8 +408,22 @@ export default function UserDashboard() {
                 </Link>
               </div>
 
-              {/* Appointment Card */}
-              {displayAppointments.map((b) => (
+              {/* Appointment Cards or Empty State */}
+              {displayAppointments.length === 0 ? (
+                <div className="py-8 flex flex-col items-center justify-center text-center space-y-3">
+                  <div className="h-14 w-14 rounded-2xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600">
+                    <Calendar className="h-7 w-7" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-black text-slate-900">No upcoming appointments</h3>
+                    <p className="text-xs text-slate-500 font-medium mt-0.5">Book a verified caregiver to schedule your next care session.</p>
+                  </div>
+                  <Link href="/user/search-caregivers" className="text-xs font-bold text-blue-600 hover:underline">
+                    Find Caregivers →
+                  </Link>
+                </div>
+              ) : (
+                displayAppointments.map((b) => (
                 <div
                   key={b.id}
                   className="p-5 rounded-3xl bg-white border-2 border-blue-500/20 shadow-xs space-y-4 relative"
@@ -370,17 +441,17 @@ export default function UserDashboard() {
                       />
                       <div>
                         <span className="font-extrabold text-slate-900 text-sm block capitalize">
-                          {b.caregiverFullName || 'fahad'}
+                          {b.caregiverFullName || 'Caregiver'}
                         </span>
                         <span className="inline-flex rounded-full bg-blue-50 text-blue-700 border border-blue-200 px-2.5 py-0.5 text-[10px] font-bold mt-1">
-                          {b.serviceName || 'Elder Care'} Care
+                          {b.serviceName || 'Care'}
                         </span>
                       </div>
                     </div>
 
                     <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 px-3 py-1 text-[10px] font-extrabold self-start sm:self-auto">
                       <Check className="h-3 w-3" />
-                      <span>Confirmed Session</span>
+                      <span>{b.paymentStatus === 'paid' ? 'Paid • Confirmed' : 'Confirmed Session'}</span>
                     </span>
                   </div>
 
@@ -395,7 +466,7 @@ export default function UserDashboard() {
                     </div>
                     <div className="flex items-center gap-2 min-w-0">
                       <MapPin className="h-4 w-4 text-blue-600 shrink-0" />
-                      <span className="truncate">Home Visit</span>
+                      <span className="truncate">{b.location || 'Home Visit'}</span>
                     </div>
                   </div>
 
@@ -417,7 +488,8 @@ export default function UserDashboard() {
                     </button>
                   </div>
                 </div>
-              ))}
+              ))
+              )}
             </div>
 
             {/* Pending Care Requests Card */}
@@ -429,28 +501,49 @@ export default function UserDashboard() {
                   </div>
                   <div>
                     <h2 className="text-base font-black text-slate-900">Pending Care Requests</h2>
-                    <p className="text-xs text-slate-500 font-medium">No pending caregiver response requests.</p>
+                    <p className="text-xs text-slate-500 font-medium">
+                      {activeRequests.length > 0
+                        ? `${activeRequests.length} request(s) awaiting caregiver response.`
+                        : 'No pending caregiver response requests.'}
+                    </p>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <Link href="/user/bookings" className="flex items-center gap-2">
                   <span className="rounded-full bg-amber-50 text-amber-700 border border-amber-200 px-3 py-1 text-xs font-extrabold">
-                    0 Pending
+                    {activeRequests.length} Pending
                   </span>
                   <ChevronRight className="h-4 w-4 text-slate-400" />
-                </div>
+                </Link>
               </div>
 
-              {/* Empty State */}
-              <div className="py-8 flex flex-col items-center justify-center text-center space-y-3">
-                <div className="h-16 w-16 rounded-2xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600 shadow-inner">
-                  <ClipboardCheck className="h-8 w-8" />
+              {activeRequests.length === 0 ? (
+                <div className="py-8 flex flex-col items-center justify-center text-center space-y-3">
+                  <div className="h-16 w-16 rounded-2xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600 shadow-inner">
+                    <ClipboardCheck className="h-8 w-8" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-black text-slate-900">All caught up!</h3>
+                    <p className="text-xs text-slate-500 font-medium mt-0.5">You don't have any pending care requests at the moment.</p>
+                  </div>
                 </div>
-                <div>
-                  <h3 className="text-sm font-black text-slate-900">All caught up!</h3>
-                  <p className="text-xs text-slate-500 font-medium mt-0.5">You don't have any pending care requests at the moment.</p>
+              ) : (
+                <div className="space-y-3">
+                  {activeRequests.slice(0, 4).map((req) => (
+                    <div key={req.id} className="p-4 rounded-2xl bg-slate-50 border border-slate-100 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-xs font-extrabold text-slate-900 truncate">{req.caregiverFullName} • {req.serviceName}</p>
+                        <p className="text-[11px] font-medium text-slate-500">
+                          {formatBookingDate(req.startDate)} ({formatBookingTime(req.startDate)} - {formatBookingTime(req.endDate)})
+                        </p>
+                      </div>
+                      <span className="rounded-full bg-amber-100 text-amber-800 px-2.5 py-0.5 text-[10px] font-bold shrink-0">
+                        ${(req.totalAmount || 0).toFixed(2)}
+                      </span>
+                    </div>
+                  ))}
                 </div>
-              </div>
+              )}
             </div>
 
           </div>
@@ -465,9 +558,11 @@ export default function UserDashboard() {
                   </div>
                   <div className="flex items-center gap-2">
                     <h2 className="text-base font-black text-slate-900">Recent Notifications</h2>
-                    <span className="h-5 w-5 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center shadow-xs">
-                      4
-                    </span>
+                    {unreadNotificationsCount > 0 && (
+                      <span className="h-5 min-w-[20px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center shadow-xs">
+                        {unreadNotificationsCount}
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -480,89 +575,42 @@ export default function UserDashboard() {
                 </button>
               </div>
 
-              {/* Notification Items */}
+              {/* Dynamic Notification Items */}
               <div className="space-y-3">
-                
-                {/* Item 1: Booking ACCEPTED */}
-                <div className="p-3.5 sm:p-4 rounded-2xl bg-slate-50/80 border border-slate-100 flex items-start justify-between gap-3 hover:bg-blue-50/50 transition cursor-pointer">
-                  <div className="flex items-start gap-3 min-w-0 flex-1">
-                    <div className="h-8 w-8 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0 mt-0.5">
-                      <Check className="h-4 w-4 stroke-[3]" />
+                {myNotifications.length === 0 ? (
+                  <p className="py-10 text-center text-xs font-semibold text-slate-400">
+                    No notifications yet.
+                  </p>
+                ) : (
+                  myNotifications.slice(0, 5).map((n) => (
+                    <div
+                      key={n.id}
+                      onClick={() => { if (!n.isRead) markNotificationRead(n.id); }}
+                      className={`p-3.5 sm:p-4 rounded-2xl border flex items-start justify-between gap-3 hover:bg-blue-50/50 transition cursor-pointer ${
+                        n.isRead ? 'bg-slate-50/60 border-slate-100' : 'bg-blue-50/40 border-blue-200/70'
+                      }`}
+                    >
+                      <div className="flex items-start gap-3 min-w-0 flex-1">
+                        <div className={`h-8 w-8 rounded-full text-white flex items-center justify-center shrink-0 mt-0.5 ${
+                          n.type === 'chat_message' ? 'bg-purple-500' : n.type === 'approval_update' ? 'bg-blue-500' : 'bg-emerald-500'
+                        }`}>
+                          {n.type === 'chat_message' ? <MessageSquare className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
+                        </div>
+                        <div className="space-y-1 min-w-0 flex-1">
+                          <span className="block font-black text-slate-900 text-xs uppercase tracking-wider truncate">{n.title}</span>
+                          <p className="text-[11px] text-slate-600 leading-relaxed font-medium break-words">
+                            {n.message}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <span className="text-[10px] text-slate-400 font-bold block">{formatBookingDate(n.createdAt)}</span>
+                        <span className="text-[9px] text-slate-400 font-semibold block">{formatBookingTime(n.createdAt)}</span>
+                        <ChevronRight className="h-4 w-4 text-slate-300 ml-auto mt-1" />
+                      </div>
                     </div>
-                    <div className="space-y-1 min-w-0 flex-1">
-                      <span className="block font-black text-slate-900 text-xs uppercase tracking-wider truncate">Booking ACCEPTED</span>
-                      <p className="text-[11px] text-slate-600 leading-relaxed font-medium break-words">
-                        fahad has marked your Elder care booking for 2028-08-31 as accepted.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <span className="text-[10px] text-slate-400 font-bold block">Aug 31, 2028</span>
-                    <span className="text-[9px] text-slate-400 font-semibold block">07:49 PM</span>
-                    <ChevronRight className="h-4 w-4 text-slate-300 ml-auto mt-1" />
-                  </div>
-                </div>
-
-                {/* Item 2: New Chat Message */}
-                <div className="p-3.5 sm:p-4 rounded-2xl bg-slate-50/80 border border-slate-100 flex items-start justify-between gap-3 hover:bg-blue-50/50 transition cursor-pointer">
-                  <div className="flex items-start gap-3 min-w-0 flex-1">
-                    <div className="h-8 w-8 rounded-full bg-purple-500 text-white flex items-center justify-center shrink-0 mt-0.5">
-                      <MessageSquare className="h-4 w-4" />
-                    </div>
-                    <div className="space-y-1 min-w-0 flex-1">
-                      <span className="block font-black text-slate-900 text-xs uppercase tracking-wider truncate">New Chat Message</span>
-                      <p className="text-[11px] text-slate-600 leading-relaxed font-medium break-words">
-                        You received a message from Fahad: "I'm on my way!"
-                      </p>
-                    </div>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <span className="text-[10px] text-slate-400 font-bold block">Aug 31, 2028</span>
-                    <span className="text-[9px] text-slate-400 font-semibold block">07:42 PM</span>
-                    <ChevronRight className="h-4 w-4 text-slate-300 ml-auto mt-1" />
-                  </div>
-                </div>
-
-                {/* Item 3: Booking COMPLETED */}
-                <div className="p-3.5 sm:p-4 rounded-2xl bg-slate-50/80 border border-slate-100 flex items-start justify-between gap-3 hover:bg-blue-50/50 transition cursor-pointer">
-                  <div className="flex items-start gap-3 min-w-0 flex-1">
-                    <div className="h-8 w-8 rounded-full bg-blue-500 text-white flex items-center justify-center shrink-0 mt-0.5">
-                      <Clock className="h-4 w-4" />
-                    </div>
-                    <div className="space-y-1 min-w-0 flex-1">
-                      <span className="block font-black text-slate-900 text-xs uppercase tracking-wider truncate">Booking COMPLETED</span>
-                      <p className="text-[11px] text-slate-600 leading-relaxed font-medium break-words">
-                        fahad has marked your Elder care booking for 2026-09-05 as completed.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <span className="text-[10px] text-slate-400 font-bold block">Aug 28, 2028</span>
-                    <span className="text-[9px] text-slate-400 font-semibold block">05:12 PM</span>
-                    <ChevronRight className="h-4 w-4 text-slate-300 ml-auto mt-1" />
-                  </div>
-                </div>
-
-                {/* Item 4: Booking COMPLETED */}
-                <div className="p-3.5 sm:p-4 rounded-2xl bg-slate-50/80 border border-slate-100 flex items-start justify-between gap-3 hover:bg-blue-50/50 transition cursor-pointer">
-                  <div className="flex items-start gap-3 min-w-0 flex-1">
-                    <div className="h-8 w-8 rounded-full bg-blue-500 text-white flex items-center justify-center shrink-0 mt-0.5">
-                      <Clock className="h-4 w-4" />
-                    </div>
-                    <div className="space-y-1 min-w-0 flex-1">
-                      <span className="block font-black text-slate-900 text-xs uppercase tracking-wider truncate">Booking COMPLETED</span>
-                      <p className="text-[11px] text-slate-600 leading-relaxed font-medium break-words">
-                        fahad has marked your Elder care booking for 2026-08-29 as completed.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <span className="text-[10px] text-slate-400 font-bold block">Aug 29, 2028</span>
-                    <span className="text-[9px] text-slate-400 font-semibold block">03:26 PM</span>
-                    <ChevronRight className="h-4 w-4 text-slate-300 ml-auto mt-1" />
-                  </div>
-                </div>
-
+                  ))
+                )}
               </div>
             </div>
           </div>

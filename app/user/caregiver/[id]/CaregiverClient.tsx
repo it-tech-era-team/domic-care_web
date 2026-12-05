@@ -1,14 +1,15 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useCareConnect, CaregiverProfile } from '@/context/useCareConnect';
-import { formatRate } from '@/lib/currency';
+import { calculatePricing, formatCurrency, formatRate } from '@/lib/currency';
+import { formatStructuredAddress } from '@/lib/address';
 import AddressAutocompleteInput from '@/components/AddressAutocompleteInput';
 import {
   Star, ShieldCheck, Heart, ArrowLeft, Mail,
-  Calendar, Clock, DollarSign, FileText, CheckCircle2, MapPin,
+  Calendar, Clock, FileText, CheckCircle2, MapPin,
   CreditCard, Loader2
 } from 'lucide-react';
 
@@ -47,6 +48,24 @@ export default function CaregiverClient({ id }: ClientProps) {
   const [toTime, setToTime] = useState("");
   const [timeError, setTimeError] = useState("");
   const [location, setLocation] = useState("");
+  const [area, setArea] = useState("");
+  const [streetNumber, setStreetNumber] = useState("");
+  const [building, setBuilding] = useState("");
+  const [floor, setFloor] = useState("");
+  const [apartment, setApartment] = useState("");
+
+  // Dynamic duration & estimated total cost calculation
+  const pricingEstimate = useMemo(() => {
+    const rate = caregiver?.hourlyRate || 25;
+    if (!fromTime || !toTime) return null;
+    const [fh, fm] = fromTime.split(':').map(Number);
+    const [th, tm] = toTime.split(':').map(Number);
+    if (isNaN(fh) || isNaN(fm) || isNaN(th) || isNaN(tm)) return null;
+    const diffMinutes = (th * 60 + tm) - (fh * 60 + fm);
+    if (diffMinutes <= 0) return null;
+    const hours = Math.max(0.5, diffMinutes / 60);
+    return calculatePricing(hours, rate);
+  }, [fromTime, toTime, caregiver?.hourlyRate]);
   const [bookingNotes, setBookingNotes] = useState('');
   const [isSuccess, setIsSuccess] = useState(false);
   const [isBookingSubmitting, setIsBookingSubmitting] = useState(false);
@@ -114,13 +133,22 @@ export default function CaregiverClient({ id }: ClientProps) {
     setTimeError("");
     if (!bookingDate || !selectedService || !fromTime || !toTime || !caregiver) return;
 
+    const formattedLocation = formatStructuredAddress({
+      baseAddress: location,
+      area,
+      streetNumber,
+      building,
+      floor,
+      apartment,
+    });
+
     setIsBookingSubmitting(true);
     const ok = await requestBooking(
       caregiver.id,
       selectedService,
       bookingDate,
       `${fromTime} - ${toTime}`,
-      location,
+      formattedLocation,
       bookingNotes
     );
 
@@ -442,15 +470,60 @@ export default function CaregiverClient({ id }: ClientProps) {
               </div>
 
               {/* Location */}
-              <div className="space-y-1.5">
+              <div className="space-y-2.5">
                 <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">Service Location *</label>
                 <AddressAutocompleteInput
                   value={location}
                   onChange={setLocation}
+                  onSelectSuggestion={(item) => {
+                    if (item.houseNumber) setStreetNumber(item.houseNumber);
+                  }}
                   required
-                  placeholder="e.g. 123 Main St, Pleven, Bulgaria"
+                  placeholder="Search street, city, or address worldwide..."
                   inputClassName="w-full rounded-2xl border border-slate-300 bg-slate-50 pl-10 pr-10 py-2.5 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
                 />
+                <input
+                  type="text"
+                  required
+                  value={area}
+                  onChange={(e) => setArea(e.target.value)}
+                  placeholder="Area / Neighborhood * (e.g. Gulshan, Downtown)"
+                  className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    required
+                    value={streetNumber}
+                    onChange={(e) => setStreetNumber(e.target.value)}
+                    placeholder="Street / House No. *"
+                    className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none"
+                  />
+                  <input
+                    type="text"
+                    required
+                    value={building}
+                    onChange={(e) => setBuilding(e.target.value)}
+                    placeholder="Building / Block No. *"
+                    className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none"
+                  />
+                  <input
+                    type="text"
+                    required
+                    value={floor}
+                    onChange={(e) => setFloor(e.target.value)}
+                    placeholder="Floor * (e.g. 3)"
+                    className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none"
+                  />
+                  <input
+                    type="text"
+                    required
+                    value={apartment}
+                    onChange={(e) => setApartment(e.target.value)}
+                    placeholder="Apt / Unit No. *"
+                    className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none"
+                  />
+                </div>
               </div>
 
               {/* Notes */}
@@ -465,16 +538,35 @@ export default function CaregiverClient({ id }: ClientProps) {
                 />
               </div>
 
-              {/* Cost Summary Banner */}
-              <div className="rounded-2xl bg-blue-50 border border-blue-200 p-3.5 flex justify-between items-center text-xs">
-                <div>
-                  <span className="block text-blue-700 font-extrabold uppercase text-[9px]">Rate estimate</span>
-                  <span className="text-slate-900 font-black">{formatRate(caregiver.hourlyRate)}</span>
-                </div>
-                <div className="text-right">
-                  <span className="block text-blue-700 font-extrabold uppercase text-[9px]">Platform fee</span>
-                  <span className="text-emerald-600 font-bold">Included</span>
-                </div>
+              {/* Dynamic Cost Summary Banner */}
+              <div className="rounded-2xl bg-gradient-to-br from-blue-50 to-indigo-50/70 border border-blue-200 p-4 space-y-2 text-xs">
+                {pricingEstimate ? (
+                  <>
+                    <div className="flex justify-between items-center text-slate-600 font-semibold">
+                      <span>Care Service ({pricingEstimate.hours.toFixed(1)} hrs @ {formatRate(pricingEstimate.hourlyRate)})</span>
+                      <span className="text-slate-900 font-bold">{formatCurrency(pricingEstimate.totalAmount)}</span>
+                    </div>
+                    <div className="flex justify-between items-center text-slate-600 font-semibold">
+                      <span>Platform Fee</span>
+                      <span className="text-emerald-600 font-bold">$0.00 (Included)</span>
+                    </div>
+                    <div className="border-t border-blue-200/80 pt-2 flex justify-between items-center">
+                      <span className="text-blue-900 font-black uppercase text-[10px] tracking-wider">Total Estimated Cost</span>
+                      <span className="text-blue-700 text-base font-black">{formatCurrency(pricingEstimate.totalAmount)}</span>
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex justify-between items-center">
+                    <div>
+                      <span className="block text-blue-700 font-extrabold uppercase text-[9px]">Hourly Rate</span>
+                      <span className="text-slate-900 font-black">{formatRate(caregiver.hourlyRate)}</span>
+                    </div>
+                    <div className="text-right">
+                      <span className="block text-blue-700 font-extrabold uppercase text-[9px]">Estimated Total</span>
+                      <span className="text-slate-500 font-bold">Select time interval</span>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <button

@@ -7,10 +7,12 @@ import MediaPicker from '@/components/MediaPicker';
 import CaregiverBankDetailsForm from '@/components/CaregiverBankDetailsForm';
 import LanguageSettingsCard, { getActiveLanguage } from '@/components/LanguageSettingsCard';
 import AddressAutocompleteInput from '@/components/AddressAutocompleteInput';
+import { formatStructuredAddress, parseStructuredAddress } from '@/lib/address';
+import { uploadMediaToStorage } from '@/lib/storage';
 import {
   User, Mail, Phone, MapPin, Lock, Eye, EyeOff, ShieldCheck, AlertCircle,
   CheckCircle2, Clipboard, Stethoscope, Clock,
-  ArrowRight, ArrowLeft, Plus, Trash, Building2, Navigation
+  ArrowRight, ArrowLeft, Plus, Trash, Building2, Navigation, Upload, FileText, ExternalLink
 } from 'lucide-react';
 
 const DAYS_OF_WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] as const;
@@ -119,13 +121,35 @@ export default function CaregiverProfilePage() {
 
     const success = await updateUserProfile(payload);
 
-    // Also sync caregiver profile name & avatar if caregiver record exists
-    if (existingProfile) {
-      await updateCaregiverProfile({
-        fullName: accountFullName.trim(),
-        avatarUrl: accountAvatarUrl,
-      });
-    }
+    // Also sync all caregiver profile info (preserving approval_status — no re-verification triggered)
+    const fullBio = qualifications.trim()
+      ? `${bio.trim()}\n\nQualifications & Certifications:\n${qualifications.trim()}`
+      : bio.trim();
+
+    const formattedAddress = formatStructuredAddress({
+      baseAddress: address,
+      area,
+      streetNumber,
+      building,
+      floor,
+      apartment,
+    });
+
+    await updateCaregiverProfile({
+      fullName: accountFullName.trim(),
+      avatarUrl: accountAvatarUrl,
+      bio: fullBio,
+      experienceYears: Number(experienceYears),
+      hourlyRate: Number(hourlyRate),
+      gender,
+      dob,
+      address: formattedAddress,
+      city,
+      latitude: latitude ?? existingProfile?.latitude ?? 0,
+      longitude: longitude ?? existingProfile?.longitude ?? 0,
+      services: selectedServices,
+      availability,
+    });
 
     setIsAccountSubmitting(false);
 
@@ -137,8 +161,9 @@ export default function CaregiverProfilePage() {
     }
   };
 
-  // --- Professional Profile Builder State ---
-  const [step, setStep] = useState<1 | 2 | 3 | 4 | 5>(1);
+  // --- Verification 3-Step Wizard State ---
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [uploadingDocType, setUploadingDocType] = useState<string | null>(null);
   const [profError, setProfError] = useState('');
   const [isProfSaved, setIsProfSaved] = useState(false);
   const [isProfSubmitting, setIsProfSubmitting] = useState(false);
@@ -147,10 +172,20 @@ export default function CaregiverProfilePage() {
   const [bio, setBio] = useState(existingProfile?.bio || '');
   const [gender, setGender] = useState(existingProfile?.gender || 'Female');
   const [dob, setDob] = useState(existingProfile?.dob || '1990-01-01');
-  const [address, setAddress] = useState(existingProfile?.address || '');
+  const initialParsedAddr = parseStructuredAddress(existingProfile?.address || '');
+  const [address, setAddress] = useState(initialParsedAddr.baseAddress);
+  const [area, setArea] = useState(initialParsedAddr.area || '');
+  const [streetNumber, setStreetNumber] = useState(initialParsedAddr.streetNumber || '');
+  const [building, setBuilding] = useState(initialParsedAddr.building || '');
+  const [floor, setFloor] = useState(initialParsedAddr.floor || '');
+  const [apartment, setApartment] = useState(initialParsedAddr.apartment || '');
   const [city, setCity] = useState(existingProfile?.city || '');
+  const [latitude, setLatitude] = useState<number | null>(existingProfile?.latitude ?? null);
+  const [longitude, setLongitude] = useState<number | null>(existingProfile?.longitude ?? null);
   const [isLocating, setIsLocating] = useState(false);
   const [locationStatus, setLocationStatus] = useState<string | null>(null);
+  const [isProfileInfoSaving, setIsProfileInfoSaving] = useState(false);
+  const [isProfileInfoSaved, setIsProfileInfoSaved] = useState(false);
 
   const handleUseCurrentLocation = () => {
     if (typeof window === 'undefined' || !navigator.geolocation) {
@@ -164,14 +199,17 @@ export default function CaregiverProfilePage() {
     navigator.geolocation.getCurrentPosition(
       async (position) => {
         try {
-          const { latitude, longitude } = position.coords;
+          const { latitude: lat, longitude: lon } = position.coords;
+          setLatitude(lat);
+          setLongitude(lon);
           const lang = getActiveLanguage();
-          const res = await fetch(`/api/location/reverse?lat=${latitude}&lon=${longitude}&lang=${lang}`);
+          const res = await fetch(`/api/location/reverse?lat=${lat}&lon=${lon}&lang=${lang}`);
           if (res.ok) {
             const json = await res.json();
             if (json.data) {
               if (json.data.street) setAddress(json.data.street);
               else if (json.data.displayName) setAddress(json.data.displayName);
+              if (json.data.houseNumber) setStreetNumber(json.data.houseNumber);
               if (json.data.city) setCity(json.data.city);
               setLocationStatus('Location detected successfully!');
               setTimeout(() => setLocationStatus(null), 3000);
@@ -271,8 +309,18 @@ export default function CaregiverProfilePage() {
             setQualifications(rawQuals);
             setGender(p.gender || 'Female');
             setDob(p.dob || '1990-01-01');
-            setAddress(p.address || '');
-            setCity(p.city || 'Sofia');
+            const parsedAddr = parseStructuredAddress(p.address || '');
+            setAddress(parsedAddr.baseAddress);
+            setArea(parsedAddr.area || '');
+            setStreetNumber(parsedAddr.streetNumber || '');
+            setBuilding(parsedAddr.building || '');
+            setFloor(parsedAddr.floor || '');
+            setApartment(parsedAddr.apartment || '');
+            setCity(p.city || '');
+            if (typeof p.latitude === 'number' && typeof p.longitude === 'number') {
+              setLatitude(p.latitude);
+              setLongitude(p.longitude);
+            }
             setExperienceYears(p.experienceYears || 2);
             setHourlyRate(p.hourlyRate && p.hourlyRate > 0 ? p.hourlyRate : 25);
             if (p.services && p.services.length > 0) setSelectedServices(p.services);
@@ -317,33 +365,6 @@ export default function CaregiverProfilePage() {
 
   const validateCurrentStep = (targetStep: number): string | null => {
     if (targetStep === 1) {
-      if (!bio.trim() || bio.trim().length < 30) {
-        return 'Please enter a comprehensive professional bio (at least 30 characters) before continuing.';
-      }
-      if (!gender) {
-        return 'Please select your gender.';
-      }
-      if (!dob) {
-        return 'Date of Birth is required.';
-      }
-      if (!address.trim()) {
-        return 'Residential Street Address is strictly required.';
-      }
-      if (!city.trim()) {
-        return 'City is strictly required.';
-      }
-      return null;
-    }
-    if (targetStep === 2) {
-      if (experienceYears === undefined || experienceYears === null || isNaN(Number(experienceYears)) || Number(experienceYears) < 0) {
-        return 'Please enter a valid number of years of experience (0 or more).';
-      }
-      if (!qualifications.trim()) {
-        return 'Qualifications and certifications summary is strictly required.';
-      }
-      return null;
-    }
-    if (targetStep === 3) {
       if (isNaN(Number(hourlyRate)) || Number(hourlyRate) <= 0) {
         return 'Please enter a valid hourly rate greater than $0.';
       }
@@ -352,16 +373,19 @@ export default function CaregiverProfilePage() {
       }
       return null;
     }
-    if (targetStep === 4) {
+    if (targetStep === 2) {
       const hasAnyAvailability = Object.values(availability).some(day => day.isAvailable);
       if (!hasAnyAvailability) {
         return 'Please configure your weekly availability (at least 1 active day required).';
       }
       return null;
     }
-    if (targetStep === 5) {
-      if (documents.length === 0 && !newDocUrl.trim()) {
-        return 'Please upload or attach at least one verification credential document before submitting.';
+    if (targetStep === 3) {
+      const hasCnic = documents.some(
+        (d) => d.type.toLowerCase().includes('cnic') || d.type.toLowerCase().includes('identity')
+      );
+      if (!hasCnic) {
+        return 'CNIC / Identity Card is required before submitting for verification.';
       }
       return null;
     }
@@ -375,7 +399,7 @@ export default function CaregiverProfilePage() {
       return;
     }
     setProfError('');
-    setStep((s) => Math.min(5, s + 1) as any);
+    setStep((s) => Math.min(3, s + 1) as any);
   };
 
   const handlePrevStep = () => {
@@ -407,6 +431,15 @@ export default function CaregiverProfilePage() {
 
     setProfError('');
 
+    if (!bio.trim() || bio.trim().length < 30) {
+      setProfError('Please complete your Biography (at least 30 characters) in Profile & Account Settings first.');
+      return;
+    }
+    if (!address.trim() || !city.trim()) {
+      setProfError('Please complete your Residential Address & City in Profile & Account Settings first.');
+      return;
+    }
+
     const err1 = validateCurrentStep(1);
     if (err1) {
       setProfError(err1);
@@ -423,18 +456,6 @@ export default function CaregiverProfilePage() {
     if (err3) {
       setProfError(err3);
       setStep(3);
-      return;
-    }
-    const err4 = validateCurrentStep(4);
-    if (err4) {
-      setProfError(err4);
-      setStep(4);
-      return;
-    }
-    const err5 = validateCurrentStep(5);
-    if (err5) {
-      setProfError(err5);
-      setStep(5);
       return;
     }
 
@@ -456,6 +477,15 @@ export default function CaregiverProfilePage() {
       ? `${bio.trim()}\n\nQualifications & Certifications:\n${qualifications.trim()}`
       : bio.trim();
 
+    const formattedAddress = formatStructuredAddress({
+      baseAddress: address,
+      area,
+      streetNumber,
+      building,
+      floor,
+      apartment,
+    });
+
     const updatedData = {
       fullName: currentUser.fullName,
       avatarUrl: currentUser.avatarUrl,
@@ -464,10 +494,10 @@ export default function CaregiverProfilePage() {
       hourlyRate: Number(hourlyRate),
       gender,
       dob,
-      address,
+      address: formattedAddress,
       city,
-      latitude: existingProfile?.latitude || 42.6977,
-      longitude: existingProfile?.longitude || 23.3219,
+      latitude: latitude ?? existingProfile?.latitude ?? 0,
+      longitude: longitude ?? existingProfile?.longitude ?? 0,
       services: selectedServices,
       availability,
       documents: finalDocs,
@@ -482,6 +512,90 @@ export default function CaregiverProfilePage() {
         setIsProfSaved(false);
         router.push('/caregiver/dashboard');
       }, 1800);
+    }
+  };
+
+  // Direct Profile Info Save (NO admin re-approval triggered; preserves approval_status)
+  const handleProfileInfoSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentUser || isProfileInfoSaving) return;
+    setAccountError('');
+
+    if (!bio.trim() || bio.trim().length < 30) {
+      setAccountError('Professional bio must be at least 30 characters.');
+      return;
+    }
+    if (!address.trim() || !city.trim()) {
+      setAccountError('Residential address and city are required.');
+      return;
+    }
+
+    setIsProfileInfoSaving(true);
+    const fullBio = qualifications.trim()
+      ? `${bio.trim()}\n\nQualifications & Certifications:\n${qualifications.trim()}`
+      : bio.trim();
+
+    const formattedAddress = formatStructuredAddress({
+      baseAddress: address,
+      area,
+      streetNumber,
+      building,
+      floor,
+      apartment,
+    });
+
+    await updateCaregiverProfile({
+      bio: fullBio,
+      experienceYears: Number(experienceYears),
+      hourlyRate: Number(hourlyRate),
+      gender,
+      dob,
+      address: formattedAddress,
+      city,
+      latitude: latitude ?? existingProfile?.latitude ?? 0,
+      longitude: longitude ?? existingProfile?.longitude ?? 0,
+      services: selectedServices,
+      availability,
+    });
+
+    setIsProfileInfoSaving(false);
+    setIsProfileInfoSaved(true);
+    setTimeout(() => setIsProfileInfoSaved(false), 3000);
+  };
+
+  const DOC_SLOTS = [
+    { type: 'CNIC / Identity Card', label: 'CNIC / Identity Card', required: true, hint: 'Government-issued national ID card (Required for verification)' },
+    { type: 'Nursing License', label: 'Nursing License', required: false, hint: 'Optional: Registered nursing or medical license' },
+    { type: 'Care Certificate', label: 'Care Certificate', required: false, hint: 'Optional: Elderly care or first-aid certification' },
+    { type: 'Degree / Diploma', label: 'Degree / Diploma', required: false, hint: 'Optional: Healthcare degree or training diploma' },
+  ];
+
+  const handleSetDocSlot = (docType: string, fileUrl: string) => {
+    setDocuments((prev) => {
+      const filtered = prev.filter((d) => d.type !== docType);
+      if (!fileUrl.trim()) return filtered;
+      return [
+        ...filtered,
+        {
+          id: `doc-${Math.random().toString(36).substr(2, 9)}`,
+          type: docType,
+          fileUrl: fileUrl.trim(),
+          status: 'pending' as const,
+        },
+      ];
+    });
+  };
+
+  const handleDirectDocUpload = async (docType: string, file: File) => {
+    setUploadingDocType(docType);
+    setProfError('');
+    try {
+      const uploadedUrl = await uploadMediaToStorage(file, 'caregiver-documents', 'document');
+      handleSetDocSlot(docType, uploadedUrl);
+    } catch (err: any) {
+      setProfError(err?.message || `Failed to upload ${docType}. Please try again.`);
+    } finally {
+      setUploadingDocType(null);
     }
   };
 
@@ -510,7 +624,7 @@ export default function CaregiverProfilePage() {
           }`}
         >
           <User className="h-4 w-4 text-blue-600" />
-          <span>Account & Security Settings</span>
+          <span>Profile & Account Settings</span>
         </button>
         <button
           type="button"
@@ -522,7 +636,7 @@ export default function CaregiverProfilePage() {
           }`}
         >
           <ShieldCheck className="h-4 w-4 text-blue-600" />
-          <span>Caregiver Bio & Verification</span>
+          <span>Verification & Credentials</span>
         </button>
         <button
           type="button"
@@ -572,11 +686,20 @@ export default function CaregiverProfilePage() {
               />
             </div>
 
-            {/* Section 1: Personal Details */}
+            {/* Section 1: Profile Information (Editable directly without triggering re-approval) */}
             <div className="space-y-4">
-              <div className="flex items-center gap-2 border-b border-slate-100 pb-2">
-                <User className="h-4 w-4 text-blue-600" />
-                <h2 className="text-xs font-black uppercase tracking-wider text-slate-900">Personal Information</h2>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                <div className="flex items-center gap-2">
+                  <User className="h-4 w-4 text-blue-600" />
+                  <h2 className="text-xs font-black uppercase tracking-wider text-slate-900">Profile Information</h2>
+                </div>
+                <span className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase ${
+                  existingProfile?.approvalStatus === 'approved'
+                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                    : 'bg-amber-50 text-amber-700 border border-amber-200'
+                }`}>
+                  Status: {existingProfile?.approvalStatus || 'pending'}
+                </span>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -635,6 +758,160 @@ export default function CaregiverProfilePage() {
                   </div>
                 </div>
 
+              </div>
+
+              {/* Caregiver Profile Info fields inside Profile Information */}
+              <div className="space-y-4 pt-2">
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">Biography / Care Intro *</label>
+                  <textarea
+                    required
+                    rows={3}
+                    value={bio}
+                    onChange={(e) => setBio(e.target.value)}
+                    placeholder="Describe your caregiving background, languages spoken, and care philosophy (min 30 characters)..."
+                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">Gender *</label>
+                    <select
+                      value={gender}
+                      onChange={(e) => setGender(e.target.value)}
+                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
+                    >
+                      <option value="Female">Female</option>
+                      <option value="Male">Male</option>
+                      <option value="Other">Other</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">Date of Birth *</label>
+                    <input
+                      type="date"
+                      required
+                      value={dob}
+                      onChange={(e) => setDob(e.target.value)}
+                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">Hourly Rate ($ USD) *</label>
+                    <input
+                      type="number"
+                      min="5"
+                      max="200"
+                      required
+                      value={hourlyRate}
+                      onChange={(e) => setHourlyRate(Number(e.target.value))}
+                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">Experience (Years) *</label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="50"
+                      required
+                      value={experienceYears}
+                      onChange={(e) => setExperienceYears(Number(e.target.value))}
+                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">City *</label>
+                    <input
+                      type="text"
+                      required
+                      value={city}
+                      onChange={(e) => setCity(e.target.value)}
+                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">Qualifications & Certifications Summary</label>
+                  <textarea
+                    rows={2}
+                    value={qualifications}
+                    onChange={(e) => setQualifications(e.target.value)}
+                    placeholder="e.g. CPR Certified, Licensed Practical Nurse (LPN), Alzheimer Care Specialization"
+                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">Residential Address *</label>
+                    <button
+                      type="button"
+                      onClick={handleUseCurrentLocation}
+                      disabled={isLocating}
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:text-blue-700 hover:underline cursor-pointer disabled:opacity-50"
+                    >
+                      <Navigation className="h-3 w-3" />
+                      <span>{isLocating ? 'Detecting...' : 'Use my current location'}</span>
+                    </button>
+                  </div>
+                  <AddressAutocompleteInput
+                    value={address}
+                    onChange={setAddress}
+                    onSelectSuggestion={(item) => {
+                      if (item.city) setCity(item.city);
+                      if (item.houseNumber) setStreetNumber(item.houseNumber);
+                      if (typeof item.latitude === 'number') setLatitude(item.latitude);
+                      if (typeof item.longitude === 'number') setLongitude(item.longitude);
+                    }}
+                    required
+                    placeholder="Search street, city, or address worldwide..."
+                    showIcon={false}
+                    inputClassName="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
+                  />
+                  {locationStatus && (
+                    <p className="text-[11px] font-semibold text-blue-600">{locationStatus}</p>
+                  )}
+                  <input
+                    type="text"
+                    value={area}
+                    onChange={(e) => setArea(e.target.value)}
+                    placeholder="Area / Neighborhood (e.g. Gulshan, Downtown)"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 placeholder-slate-400 focus:border-blue-600 focus:bg-white focus:outline-none"
+                  />
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <input type="text" value={streetNumber} onChange={(e) => setStreetNumber(e.target.value)} placeholder="Street / House No." className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none" />
+                    <input type="text" value={building} onChange={(e) => setBuilding(e.target.value)} placeholder="Building / Block" className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none" />
+                    <input type="text" value={floor} onChange={(e) => setFloor(e.target.value)} placeholder="Floor" className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none" />
+                    <input type="text" value={apartment} onChange={(e) => setApartment(e.target.value)} placeholder="Apt / Unit No." className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none" />
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">Care Services</label>
+                  <div className="flex flex-wrap gap-2">
+                    {servicesList.map((service) => {
+                      const isChecked = selectedServices.includes(service);
+                      return (
+                        <button
+                          key={service}
+                          type="button"
+                          onClick={() => handleServiceToggle(service)}
+                          className={`rounded-xl border px-3 py-1.5 text-xs font-bold cursor-pointer transition-all ${
+                            isChecked ? 'border-blue-600 bg-blue-50 text-blue-700' : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+                          }`}
+                        >
+                          {isChecked ? '✓ ' : ''}{service}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -740,14 +1017,12 @@ export default function CaregiverProfilePage() {
             <span className="text-blue-600 font-extrabold uppercase tracking-wider text-[11px]">CNIC Audit & Background Verified</span>
           </div>
 
-          {/* Stepper Progress bar */}
+          {/* 3-Step Verification Progress Bar */}
           <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs flex justify-between items-center text-[10px] sm:text-xs font-bold text-slate-600">
             {[
-              { num: 1, name: 'Personal', icon: User },
-              { num: 2, name: 'Experience', icon: Clipboard },
-              { num: 3, name: 'Services', icon: Stethoscope },
-              { num: 4, name: 'Availability', icon: Clock },
-              { num: 5, name: 'Documents', icon: ShieldCheck },
+              { num: 1, name: 'Services & Rate', icon: Stethoscope },
+              { num: 2, name: 'Availability', icon: Clock },
+              { num: 3, name: 'Documents', icon: ShieldCheck },
             ].map((s) => {
               const Icon = s.icon;
               const isActive = step === s.num;
@@ -796,159 +1071,11 @@ export default function CaregiverProfilePage() {
           {/* Form Content card */}
           <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-xs space-y-6 min-h-[350px]">
             
-            {/* Step 1: Personal Details */}
+            {/* Step 1: Services & Hourly Rate */}
             {step === 1 && (
               <div className="space-y-4">
                 <h3 className="font-heading font-black text-base text-slate-900 border-b border-slate-200 pb-2.5">
-                  Step 1: Bio & Address Details
-                </h3>
-
-                <div className="space-y-1.5">
-                  <label htmlFor="bio" className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-                    Biography / Care Intro <span className="text-red-500 font-black">*</span>
-                  </label>
-                  <textarea
-                    id="bio"
-                    required
-                    value={bio}
-                    onChange={(e) => setBio(e.target.value)}
-                    placeholder="Describe your caregiving background, qualifications, languages spoken, and senior care philosophy (at least 30 characters)..."
-                    rows={4}
-                    className="w-full rounded-2xl border border-slate-300 bg-slate-50 px-3.5 py-3 text-xs sm:text-sm font-semibold text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none transition-all"
-                  />
-                  <p className="text-[11px] text-slate-400 font-medium">
-                    Minimum 30 characters describing your caregiving capabilities and approach.
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-                      Gender <span className="text-red-500 font-black">*</span>
-                    </label>
-                    <select
-                      value={gender}
-                      onChange={(e) => setGender(e.target.value)}
-                      className="w-full rounded-2xl border border-slate-300 bg-slate-50 px-3.5 py-3 text-xs sm:text-sm font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none transition-all"
-                    >
-                      <option value="Female" className="bg-white text-slate-900">Female</option>
-                      <option value="Male" className="bg-white text-slate-900">Male</option>
-                      <option value="Other" className="bg-white text-slate-900">Other</option>
-                    </select>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-                      Date of Birth <span className="text-red-500 font-black">*</span>
-                    </label>
-                    <input
-                      type="date"
-                      value={dob}
-                      onChange={(e) => setDob(e.target.value)}
-                      className="w-full rounded-2xl border border-slate-300 bg-slate-50 px-3.5 py-3 text-xs sm:text-sm font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none transition-all"
-                    />
-                  </div>
-
-                  <div className="space-y-1.5 sm:col-span-2">
-                    <div className="flex items-center justify-between">
-                      <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-                        Residential Street Address <span className="text-red-500 font-black">*</span>
-                      </label>
-                      <button
-                        type="button"
-                        onClick={handleUseCurrentLocation}
-                        disabled={isLocating}
-                        className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:text-blue-700 hover:underline cursor-pointer disabled:opacity-50"
-                      >
-                        {isLocating ? (
-                          <>
-                            <div className="h-3 w-3 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
-                            <span>Detecting...</span>
-                          </>
-                        ) : (
-                          <>
-                            <Navigation className="h-3 w-3" />
-                            <span>Use my current location</span>
-                          </>
-                        )}
-                      </button>
-                    </div>
-                    <AddressAutocompleteInput
-                      value={address}
-                      onChange={setAddress}
-                      onSelectSuggestion={(item) => {
-                        if (item.city) setCity(item.city);
-                      }}
-                      required
-                      placeholder="e.g. 123 Health Ave, Medical District"
-                      showIcon={false}
-                      inputClassName="w-full rounded-2xl border border-slate-300 bg-slate-50 px-3.5 py-3 text-xs sm:text-sm font-semibold text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none transition-all"
-                    />
-                    {locationStatus && (
-                      <p className="text-[11px] font-semibold text-blue-600 animate-fade-in">{locationStatus}</p>
-                    )}
-                  </div>
-
-                  <div className="space-y-1.5 sm:col-span-2">
-                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-                      City <span className="text-red-500 font-black">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={city}
-                      onChange={(e) => setCity(e.target.value)}
-                      className="w-full rounded-2xl border border-slate-300 bg-slate-50 px-3.5 py-3 text-xs sm:text-sm font-semibold text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none transition-all"
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Step 2: Experience */}
-            {step === 2 && (
-              <div className="space-y-4">
-                <h3 className="font-heading font-black text-base text-slate-900 border-b border-slate-200 pb-2.5">
-                  Step 2: Experience & Qualifications
-                </h3>
-
-                <div className="space-y-1.5">
-                  <label htmlFor="exp" className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-                    Years of Experience <span className="text-red-500 font-black">*</span>
-                  </label>
-                  <input
-                    type="number"
-                    id="exp"
-                    required
-                    min="0"
-                    max="40"
-                    value={experienceYears}
-                    onChange={(e) => setExperienceYears(Number(e.target.value))}
-                    className="w-full rounded-2xl border border-slate-300 bg-slate-50 px-3.5 py-3 text-xs sm:text-sm font-semibold text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none transition-all"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-                    Qualifications & Certifications Summary <span className="text-red-500 font-black">*</span>
-                  </label>
-                  <textarea
-                    required
-                    value={qualifications}
-                    onChange={(e) => setQualifications(e.target.value)}
-                    placeholder="e.g. CPR Certified, Licensed Practical Nurse (LPN), Alzheimer Care Specialization, First Aid"
-                    rows={3}
-                    className="w-full rounded-2xl border border-slate-300 bg-slate-50 px-3.5 py-3 text-xs sm:text-sm font-semibold text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none transition-all"
-                  />
-                </div>
-              </div>
-            )}
-
-            {/* Step 3: Services & Hourly Rate */}
-            {step === 3 && (
-              <div className="space-y-4">
-                <h3 className="font-heading font-black text-base text-slate-900 border-b border-slate-200 pb-2.5">
-                  Step 3: Services Offered & Hourly Rate
+                  Step 1: Services Offered & Hourly Rate
                 </h3>
 
                 <div className="space-y-1.5">
@@ -1003,12 +1130,12 @@ export default function CaregiverProfilePage() {
               </div>
             )}
 
-            {/* Step 4: Availability Toggles */}
-            {step === 4 && (
+            {/* Step 2: Availability Toggles */}
+            {step === 2 && (
               <div className="space-y-4">
                 <div className="border-b border-slate-200 pb-2.5 flex items-center justify-between">
                   <h3 className="font-heading font-black text-base text-slate-900">
-                    Step 4: Weekly Working Availability <span className="text-red-500 font-black">*</span>
+                    Step 2: Weekly Working Availability <span className="text-red-500 font-black">*</span>
                   </h3>
                   <span className="text-[11px] font-bold text-slate-400">At least 1 active day required</span>
                 </div>
@@ -1056,93 +1183,119 @@ export default function CaregiverProfilePage() {
               </div>
             )}
 
-            {/* Step 5: Verification Documents */}
-            {step === 5 && (
+            {/* Step 3: Verification Documents (4 Clean Horizontal Rows — Direct Upload Button, No Dropdown) */}
+            {step === 3 && (
               <div className="space-y-5">
-                <div className="border-b border-slate-200 pb-2.5 flex items-center justify-between">
+                <div className="border-b border-slate-200 pb-2.5 flex flex-wrap items-center justify-between gap-2">
                   <h3 className="font-heading font-black text-base text-slate-900">
-                    Step 5: Verification Credentials <span className="text-red-500 font-black">*</span>
+                    Step 3: Verification Credentials
                   </h3>
-                  <span className="text-[11px] font-bold text-slate-400">At least 1 credential required</span>
+                  <span className="text-[11px] font-bold text-blue-600">CNIC required • Other 3 optional (add anytime)</span>
                 </div>
 
-                <div className="space-y-2">
-                  <span className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-                    Uploaded Verification Files <span className="text-red-500 font-black">*</span>
-                  </span>
-                  {documents.length === 0 ? (
-                    <p className="text-xs text-slate-500 italic">No verification files uploaded yet.</p>
-                  ) : (
-                    <div className="space-y-2">
-                      {documents.map((doc) => (
-                        <div key={doc.id} className="p-3.5 border border-slate-200 rounded-2xl bg-slate-50 flex items-center justify-between text-xs shadow-xs">
-                          <div>
-                            <span className="block font-black text-slate-900">{doc.type}</span>
-                            <a href={doc.fileUrl} target="_blank" rel="noreferrer" className="text-[10px] text-blue-600 hover:underline font-mono">
-                              View Uploaded Document URL
-                            </a>
+                <div className="divide-y divide-slate-200 border border-slate-200 rounded-2xl bg-white overflow-hidden shadow-2xs">
+                  {DOC_SLOTS.map((slot) => {
+                    const existingDoc = documents.find(
+                      (d) =>
+                        d.type.toLowerCase() === slot.type.toLowerCase() ||
+                        (slot.type.includes('CNIC') && (d.type.toLowerCase().includes('cnic') || d.type.toLowerCase().includes('identity')))
+                    );
+                    const isUploadingThis = uploadingDocType === slot.type;
+                    const inputId = `doc-upload-${slot.type.replace(/[^a-zA-Z0-9]/g, '-')}`;
+
+                    return (
+                      <div key={slot.type} className="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/70 transition-colors">
+                        <div className="flex items-start gap-3 min-w-0">
+                          <div className={`h-10 w-10 rounded-xl flex items-center justify-center shrink-0 border ${
+                            existingDoc?.status === 'approved'
+                              ? 'bg-emerald-50 text-emerald-600 border-emerald-200'
+                              : existingDoc
+                              ? 'bg-amber-50 text-amber-600 border-amber-200'
+                              : 'bg-slate-100 text-slate-500 border-slate-200'
+                          }`}>
+                            <FileText className="h-4.5 w-4.5" />
                           </div>
-                          <div className="flex items-center gap-2">
-                            <span className={`
-                              text-[9px] font-extrabold px-2.5 py-0.5 rounded-full border uppercase tracking-wider
-                              ${doc.status === 'pending' && 'bg-amber-50 text-amber-800 border-amber-200'}
-                              ${doc.status === 'approved' && 'bg-emerald-50 text-emerald-800 border-emerald-200'}
-                              ${doc.status === 'rejected' && 'bg-rose-50 text-rose-800 border-rose-200'}
-                            `}>
-                              {doc.status}
-                            </span>
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-xs sm:text-sm font-black text-slate-900">{slot.label}</span>
+                              {slot.required ? (
+                                <span className="text-[10px] font-extrabold text-rose-600 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-full">Required</span>
+                              ) : (
+                                <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full">Optional</span>
+                              )}
+                              {existingDoc && (
+                                <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border uppercase tracking-wider ${
+                                  existingDoc.status === 'approved'
+                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                    : existingDoc.status === 'rejected'
+                                    ? 'bg-rose-50 text-rose-800 border-rose-200'
+                                    : 'bg-amber-50 text-amber-800 border-amber-200'
+                                }`}>
+                                  {existingDoc.status}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] text-slate-500 font-medium mt-0.5">{slot.hint}</p>
+                            {existingDoc?.fileUrl && (
+                              <a
+                                href={existingDoc.fileUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:underline mt-1"
+                              >
+                                <span>View uploaded file</span>
+                                <ExternalLink className="h-3 w-3" />
+                              </a>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                          <input
+                            id={inputId}
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp,application/pdf"
+                            className="hidden"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (file) handleDirectDocUpload(slot.type, file);
+                              e.target.value = '';
+                            }}
+                          />
+                          <label
+                            htmlFor={inputId}
+                            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold cursor-pointer transition-all shadow-2xs ${
+                              existingDoc
+                                ? 'bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200'
+                                : 'nav-pill-active text-white hover:shadow-md'
+                            } ${isUploadingThis ? 'opacity-60 pointer-events-none' : ''}`}
+                          >
+                            {isUploadingThis ? (
+                              <>
+                                <div className="h-3.5 w-3.5 border-2 border-current border-t-transparent rounded-full animate-spin" />
+                                <span>Uploading...</span>
+                              </>
+                            ) : (
+                              <>
+                                <Upload className="h-3.5 w-3.5" />
+                                <span>{existingDoc ? 'Replace' : 'Upload'}</span>
+                              </>
+                            )}
+                          </label>
+                          {existingDoc && (
                             <button
-                              onClick={() => handleRemoveDocument(doc.id)}
-                              className="text-rose-600 hover:text-rose-700 p-1.5 hover:bg-rose-50 rounded-xl cursor-pointer transition-colors"
+                              type="button"
+                              onClick={() => handleRemoveDocument(existingDoc.id)}
+                              className="p-2 text-rose-600 hover:text-rose-700 hover:bg-rose-50 rounded-xl border border-rose-200/70 cursor-pointer transition-colors"
+                              title="Remove document"
                             >
                               <Trash className="h-4 w-4" />
                             </button>
-                          </div>
+                          )}
                         </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <div className="p-5 border border-dashed border-slate-300 rounded-3xl bg-slate-50 space-y-4 shadow-xs">
-                  <span className="block text-xs font-bold text-slate-900 uppercase tracking-wider">
-                    Add New Verification File <span className="text-red-500 font-black">*</span>
-                  </span>
-                  
-                  <div className="space-y-4">
-                    <div className="space-y-1.5">
-                      <label className="block text-[10px] font-bold text-slate-700 uppercase tracking-wider">
-                        Document Type <span className="text-red-500 font-black">*</span>
-                      </label>
-                      <select
-                        value={newDocType}
-                        onChange={(e) => setNewDocType(e.target.value)}
-                        className="w-full rounded-2xl border border-slate-300 bg-white p-3 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:outline-none"
-                      >
-                        <option value="CNIC / Identity Card" className="bg-white text-slate-900">CNIC / Identity Card</option>
-                        <option value="Nursing License" className="bg-white text-slate-900">Nursing License</option>
-                        <option value="Care Certificate" className="bg-white text-slate-900">Care Certificate</option>
-                        <option value="Degree / Diploma" className="bg-white text-slate-900">Degree / Diploma</option>
-                      </select>
-                    </div>
-
-                    <MediaPicker
-                      value={newDocUrl}
-                      onChange={setNewDocUrl}
-                      type="document"
-                      label="Document Verification File"
-                      required={true}
-                    />
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={handleAddDocument}
-                    className="rounded-2xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 px-4 py-2.5 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer uppercase tracking-wider transition-all"
-                  >
-                    <Plus className="h-4 w-4" />
-                    <span>Add verification document</span>
-                  </button>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -1162,7 +1315,7 @@ export default function CaregiverProfilePage() {
                 <div />
               )}
 
-              {step < 5 ? (
+              {step < 3 ? (
                 <button
                   onClick={handleNextStep}
                   className="rounded-2xl nav-pill-active px-6 py-3 text-xs font-black text-white shadow-md shadow-blue-500/20 inline-flex items-center gap-2 cursor-pointer ml-auto uppercase tracking-wider active:scale-95 transition-all"

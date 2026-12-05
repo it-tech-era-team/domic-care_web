@@ -3,6 +3,10 @@ import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { requireAuth } from "@/lib/auth-guard";
 import { apiSuccess, apiError } from "@/lib/api-response";
 import { calculatePricing, formatCurrency } from "@/lib/currency";
+import {
+  sendBookingRequestReceivedToCaregiverEmail,
+  sendBookingRequestConfirmationToFamilyEmail,
+} from "@/lib/email";
 
 export async function GET(req: NextRequest) {
   try {
@@ -29,7 +33,7 @@ export async function GET(req: NextRequest) {
         payment_intent_id,
         transfer_id,
         created_at,
-        profiles (
+        profiles!bookings_user_id_fkey (
           full_name,
           avatar_url
         ),
@@ -196,6 +200,60 @@ export async function POST(req: NextRequest) {
       type: "booking_request",
       is_read: false,
     });
+
+    // 5. Dispatch confirmation emails to both caregiver and family (awaited safely)
+    try {
+      const { data: caregiverProfile } = await supabase
+        .from("profiles")
+        .select("email, full_name")
+        .eq("id", caregiverId)
+        .maybeSingle();
+
+      const startDt = new Date(startDate);
+      const endDt = new Date(endDate);
+      const formattedDate = !isNaN(startDt.getTime())
+        ? `${startDt.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })} (${startDt.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })} - ${!isNaN(endDt.getTime()) ? endDt.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : ""})`
+        : dateOnly;
+
+      const emailTasks: Promise<any>[] = [];
+
+      if (caregiverProfile?.email) {
+        emailTasks.push(
+          sendBookingRequestReceivedToCaregiverEmail({
+            to: caregiverProfile.email,
+            caregiverName: caregiverProfile.full_name || "Caregiver",
+            clientName: user.fullName || "Family Client",
+            serviceName: matchedService.name,
+            appointmentDateTime: formattedDate,
+            location: location.trim(),
+            estimatedPayout: finalCaregiverPayout,
+            notes: notes || "",
+            bookingId: booking.id,
+          })
+        );
+      }
+
+      if (user.email) {
+        emailTasks.push(
+          sendBookingRequestConfirmationToFamilyEmail({
+            to: user.email,
+            userName: user.fullName || "Family Client",
+            caregiverName: caregiverProfile?.full_name || "Caregiver",
+            serviceName: matchedService.name,
+            appointmentDateTime: formattedDate,
+            location: location.trim(),
+            totalAmount: finalTotalAmount,
+            bookingId: booking.id,
+          })
+        );
+      }
+
+      if (emailTasks.length > 0) {
+        await Promise.allSettled(emailTasks);
+      }
+    } catch (emailErr) {
+      console.error("[POST /api/bookings] Email dispatch error:", emailErr);
+    }
 
     return NextResponse.json({
       success: true,

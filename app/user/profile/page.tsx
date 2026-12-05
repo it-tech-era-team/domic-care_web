@@ -4,7 +4,9 @@ import React, { useState, useEffect } from 'react';
 import { useCareConnect } from '@/context/useCareConnect';
 import MediaPicker from '@/components/MediaPicker';
 import LanguageSettingsCard from '@/components/LanguageSettingsCard';
-import { User, Mail, Phone, MapPin, CheckCircle2, Lock, Eye, EyeOff, ShieldCheck, AlertCircle } from 'lucide-react';
+import AddressAutocompleteInput from '@/components/AddressAutocompleteInput';
+import { formatStructuredAddress, parseStructuredAddress } from '@/lib/address';
+import { User, Mail, Phone, CheckCircle2, Lock, Eye, EyeOff, ShieldCheck, AlertCircle } from 'lucide-react';
 
 export default function UserProfileEdit() {
   const { currentUser, updateUserProfile } = useCareConnect();
@@ -15,6 +17,11 @@ export default function UserProfileEdit() {
   const [phone, setPhone] = useState('');
   const [avatarUrl, setAvatarUrl] = useState('');
   const [address, setAddress] = useState('');
+  const [area, setArea] = useState('');
+  const [streetNumber, setStreetNumber] = useState('');
+  const [building, setBuilding] = useState('');
+  const [floor, setFloor] = useState('');
+  const [apartment, setApartment] = useState('');
 
   // Password State
   const [newPassword, setNewPassword] = useState('');
@@ -37,7 +44,13 @@ export default function UserProfileEdit() {
       const storedArea = typeof localStorage !== 'undefined'
         ? localStorage.getItem(`domiccare_user_primary_area_${currentUser.id}`)
         : null;
-      setAddress((currentUser as any).address || storedArea || '');
+      const parsed = parseStructuredAddress((currentUser as any).address || storedArea || '');
+      setAddress(parsed.baseAddress);
+      setArea(parsed.area || '');
+      setStreetNumber(parsed.streetNumber || '');
+      setBuilding(parsed.building || '');
+      setFloor(parsed.floor || '');
+      setApartment(parsed.apartment || '');
     }
   }, [currentUser]);
 
@@ -90,7 +103,15 @@ export default function UserProfileEdit() {
 
     if (success) {
       if (typeof localStorage !== 'undefined') {
-        localStorage.setItem(`domiccare_user_primary_area_${currentUser.id}`, address.trim());
+        const formattedArea = formatStructuredAddress({
+          baseAddress: address,
+          area,
+          streetNumber,
+          building,
+          floor,
+          apartment,
+        });
+        localStorage.setItem(`domiccare_user_primary_area_${currentUser.id}`, formattedArea);
       }
       setIsSaved(true);
       setNewPassword('');
@@ -212,21 +233,56 @@ export default function UserProfileEdit() {
                 </div>
               </div>
 
-              {/* Primary Care Area (Manual Text Input) */}
-              <div className="space-y-1.5">
+              {/* Primary Care Area (Global Autocomplete + Structured Address Details) */}
+              <div className="space-y-2.5">
                 <label htmlFor="primaryArea" className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
                   Primary Care Area <span className="text-red-500 font-black">*</span>
                 </label>
-                <div className="relative">
-                  <MapPin className="absolute top-3.5 left-3.5 h-4.5 w-4.5 text-blue-600" />
+                <AddressAutocompleteInput
+                  id="primaryArea"
+                  required
+                  value={address}
+                  onChange={setAddress}
+                  onSelectSuggestion={(item) => {
+                    if (item.houseNumber) setStreetNumber(item.houseNumber);
+                  }}
+                  placeholder="Search street, city, or address worldwide..."
+                />
+                <input
+                  type="text"
+                  value={area}
+                  onChange={(e) => setArea(e.target.value)}
+                  placeholder="Area / Neighborhood (e.g. Gulshan, Downtown)"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-semibold text-slate-900 placeholder-slate-400 focus:border-blue-600 focus:bg-white focus:outline-none transition-all"
+                />
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   <input
                     type="text"
-                    id="primaryArea"
-                    required
-                    value={address}
-                    onChange={(e) => setAddress(e.target.value)}
-                    placeholder="e.g. Pleven, Bulgaria or Sofia, Center"
-                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 pl-10 pr-3.5 py-3 text-xs sm:text-sm font-semibold text-slate-900 placeholder-slate-400 focus:border-blue-600 focus:bg-white focus:outline-none transition-all"
+                    value={streetNumber}
+                    onChange={(e) => setStreetNumber(e.target.value)}
+                    placeholder="Street / House No."
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-semibold text-slate-900 placeholder-slate-400 focus:border-blue-600 focus:bg-white focus:outline-none transition-all"
+                  />
+                  <input
+                    type="text"
+                    value={building}
+                    onChange={(e) => setBuilding(e.target.value)}
+                    placeholder="Building / Block"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-semibold text-slate-900 placeholder-slate-400 focus:border-blue-600 focus:bg-white focus:outline-none transition-all"
+                  />
+                  <input
+                    type="text"
+                    value={floor}
+                    onChange={(e) => setFloor(e.target.value)}
+                    placeholder="Floor"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-semibold text-slate-900 placeholder-slate-400 focus:border-blue-600 focus:bg-white focus:outline-none transition-all"
+                  />
+                  <input
+                    type="text"
+                    value={apartment}
+                    onChange={(e) => setApartment(e.target.value)}
+                    placeholder="Apt / Unit No."
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-semibold text-slate-900 placeholder-slate-400 focus:border-blue-600 focus:bg-white focus:outline-none transition-all"
                   />
                 </div>
               </div>

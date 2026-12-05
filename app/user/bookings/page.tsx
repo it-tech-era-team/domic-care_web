@@ -7,13 +7,14 @@ import { useCareConnect, Booking } from '@/context/useCareConnect';
 import StripePaymentModal from '@/components/StripePaymentModal';
 import { formatCurrency } from '@/lib/currency';
 import {
-  Calendar, Clock, Star, AlertTriangle, CheckCircle2,
+  Calendar, Clock, Star, AlertTriangle, CheckCircle2, MapPin,
   XCircle, ChevronRight, MessageSquare, CalendarDays, X, Check, CreditCard, ShieldCheck, Loader2
 } from 'lucide-react';
 
 export default function UserBookings() {
   const router = useRouter();
-  const { currentUser, bookings, refreshData, updateBookingStatus, createConversation, submitReview } = useCareConnect();
+  const { currentUser, bookings, refreshData, updateBookingStatus, approveJobCompletion, reportJobIssue, createConversation, submitReview } = useCareConnect();
+  const [approvingId, setApprovingId] = useState<string | null>(null);
 
   // Tab State
   const [activeTab, setActiveTab] = useState<'all' | 'pending' | 'awaiting_payment' | 'accepted' | 'completed' | 'cancelled'>('all');
@@ -136,29 +137,35 @@ export default function UserBookings() {
             filteredBookings.map((b) => (
               <div
                 key={b.id}
-                className="bg-white rounded-3xl border border-slate-200 p-6 shadow-xs hover:border-blue-300 transition-all flex flex-col md:flex-row md:items-center justify-between gap-6"
+                className="bg-white rounded-3xl border border-slate-200/90 p-5 sm:p-6 shadow-xs hover:border-blue-300 hover:shadow-lg hover:shadow-blue-500/5 transition-all flex flex-col md:flex-row md:items-start justify-between gap-5"
               >
                 {/* Left Caregiver Details */}
-                <div className="flex items-start gap-4">
+                <div className="flex items-start gap-4 flex-1 min-w-0">
                   <img
                     src={b.caregiverAvatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150'}
                     alt={b.caregiverFullName}
-                    className="h-14 w-14 rounded-2xl object-cover border border-slate-200 shadow-xs bg-slate-100 shrink-0"
+                    className="h-14 w-14 rounded-2xl object-cover border-2 border-slate-100 shadow-xs bg-slate-100 shrink-0"
                   />
-                  <div className="space-y-1">
-                    <span className="block font-bold text-slate-900 text-base">{b.caregiverFullName}</span>
+                  <div className="space-y-2 min-w-0 flex-1">
+                    <span className="block font-black text-slate-900 text-base">{b.caregiverFullName}</span>
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="inline-flex rounded-lg bg-blue-50 text-blue-700 border border-blue-200 px-2.5 py-0.5 text-[10px] font-bold">
                         {b.serviceName} Care Category
                       </span>
                       {b.totalAmount ? (
-                        <span className="inline-flex rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 px-2.5 py-0.5 text-[10px] font-extrabold">
-                          {formatCurrency(b.totalAmount)}
+                        <span className="inline-flex rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-black">
+                          Est. Total: {formatCurrency(b.totalAmount)}
                         </span>
                       ) : null}
                     </div>
+                    {b.location && (
+                      <div className="flex items-start gap-1.5 text-xs text-slate-600 font-medium">
+                        <MapPin className="h-3.5 w-3.5 text-blue-500 shrink-0 mt-0.5" />
+                        <span>{b.location}</span>
+                      </div>
+                    )}
                     {b.notes && (
-                      <p className="text-xs text-slate-600 italic mt-1 font-normal bg-slate-50 p-2.5 rounded-xl border border-slate-200 max-w-lg">
+                      <p className="text-xs text-slate-600 italic font-normal bg-slate-50 p-2.5 rounded-xl border border-slate-200/80 max-w-xl">
                         &ldquo;{b.notes}&rdquo;
                       </p>
                     )}
@@ -195,10 +202,13 @@ export default function UserBookings() {
                       ${b.status === 'awaiting_payment' && 'bg-purple-50 text-purple-700 border-purple-200 font-extrabold animate-pulse'}
                       ${b.status === 'accepted' && b.paymentStatus === 'paid' && 'bg-emerald-50 text-emerald-800 border-emerald-200 font-extrabold'}
                       ${b.status === 'accepted' && b.paymentStatus !== 'paid' && 'bg-blue-50 text-blue-700 border-blue-200 font-bold'}
+                      ${b.status === 'awaiting_family_approval' && 'bg-amber-50 text-amber-800 border-amber-300 font-extrabold'}
                       ${b.status === 'completed' && 'bg-slate-100 text-slate-700 border-slate-200'}
                       ${b.status === 'cancelled' && 'bg-rose-50 text-rose-700 border-rose-200'}
                     `}>
-                      {b.paymentStatus === 'paid' ? (
+                      {b.status === 'awaiting_family_approval' ? (
+                        'Awaiting Your Approval'
+                      ) : b.paymentStatus === 'paid' ? (
                         <>
                           <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
                           <span>Paid • Scheduled</span>
@@ -211,6 +221,37 @@ export default function UserBookings() {
                         b.status
                       )}
                     </span>
+
+                    {b.status === 'awaiting_family_approval' && (
+                      <>
+                        <button
+                          disabled={approvingId === b.id}
+                          onClick={async () => {
+                            setApprovingId(b.id);
+                            await approveJobCompletion(b.id);
+                            setApprovingId(null);
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3.5 py-1.5 text-xs font-black text-white shadow-sm cursor-pointer disabled:opacity-50"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          <span>{approvingId === b.id ? 'Approving...' : 'Approve & Release Payment'}</span>
+                        </button>
+                        <button
+                          disabled={approvingId === b.id}
+                          onClick={async () => {
+                            const reason = window.prompt('Please describe the issue with this completed job:');
+                            if (reason && reason.trim()) {
+                              setApprovingId(b.id);
+                              await reportJobIssue(b.id, reason.trim());
+                              setApprovingId(null);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 px-3 py-1.5 text-xs font-bold text-rose-700 cursor-pointer disabled:opacity-50"
+                        >
+                          <span>Report Issue</span>
+                        </button>
+                      </>
+                    )}
 
                     {/* Pay Now Button when caregiver has accepted and NOT paid yet */}
                     {(b.status === 'awaiting_payment' || b.status === 'accepted') && (b.totalAmount || 0) > 0 && b.paymentStatus !== 'paid' && (

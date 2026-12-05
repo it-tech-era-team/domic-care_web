@@ -42,16 +42,22 @@ export async function GET(req: NextRequest) {
     const data = await res.json();
     const addr = data.address || {};
     const city = addr.city || addr.town || addr.village || addr.municipality || addr.state || "";
-    const street = addr.road ? `${addr.road}${addr.house_number ? " " + addr.house_number : ""}` : "";
+    const houseNumber = addr.house_number || "";
+    const postalCode = addr.postcode || "";
+    const country = addr.country || "";
+    const street = addr.road ? `${addr.road}${houseNumber ? " " + houseNumber : ""}` : "";
     
     // Format a concise clean label for the primary care area or address
-    const conciseArea = [city, addr.country || "Bulgaria"].filter(Boolean).join(", ");
+    const conciseArea = [city, country].filter(Boolean).join(", ");
     const fullAddress = data.display_name || conciseArea;
 
     return apiSuccess({
       area: conciseArea || city,
       city,
       street,
+      houseNumber,
+      postalCode,
+      country,
       displayName: fullAddress,
       latitude: parseFloat(lat),
       longitude: parseFloat(lon),

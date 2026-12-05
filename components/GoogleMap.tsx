@@ -29,11 +29,9 @@ export default function GoogleMap({
   const mapInstanceRef = useRef<any>(null);
   const layersGroupRef = useRef<any>(null);
 
-  // Center coordinate (Default to Bulgaria center)
-  const centerLat = 42.7339;
-  const centerLng = 25.4858;
-  const userLat = 42.6977;
-  const userLng = 23.3219;
+  // Global neutral fallback center when no caregivers have coordinates yet
+  const centerLat = 20.0;
+  const centerLng = 0.0;
 
   // 1. Dynamically load Leaflet Assets (CSS and JS)
   useEffect(() => {
@@ -84,7 +82,7 @@ export default function GoogleMap({
         const map = L.map(mapRef.current, {
           zoomControl: false,
           attributionControl: false,
-        }).setView([centerLat, centerLng], 7);
+        }).setView([centerLat, centerLng], 2);
 
         mapInstanceRef.current = map;
 
@@ -121,41 +119,42 @@ export default function GoogleMap({
       // Clear existing markers/circles before drawing updated set
       layersGroup.clearLayers();
 
-      // 2a. Add Search distance radius circle (only if radius is constrained)
-      if (searchDistance < 250) {
-        L.circle([userLat, userLng], {
-          color: '#2563eb',
-          fillColor: '#3b82f6',
-          fillOpacity: 0.1,
-          weight: 1.5,
-          radius: searchDistance * 1000, // convert km to meters
-        }).addTo(layersGroup);
-      }
+      // 2a. Add Caregivers Markers (globally positioned by their real coordinates)
+      const validCgs = caregivers.filter(
+        (cg) =>
+          cg.latitude !== undefined &&
+          cg.longitude !== undefined &&
+          cg.latitude !== null &&
+          cg.longitude !== null &&
+          !(cg.latitude === 0 && cg.longitude === 0)
+      );
 
-      // 2b. Add User Pulsing Marker
-      const userPulseIcon = L.divIcon({
-        className: 'custom-pulse-icon',
-        html: `
-          <div class="relative flex h-5 w-5">
-            <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75"></span>
-            <span class="relative inline-flex rounded-full h-5 w-5 bg-blue-600 border-2 border-white shadow-md"></span>
-          </div>
-        `,
-        iconSize: [20, 20],
-        iconAnchor: [10, 10],
-      });
-
-      L.marker([userLat, userLng], { icon: userPulseIcon })
-        .addTo(layersGroup)
-        .bindPopup('<div style="color:#0f172a; font-family: Inter, sans-serif; font-size:12px; font-weight:700; padding:4px;"><b style="color:#2563eb;">Your Location</b><br/>Sofia, Bulgaria</div>');
-
-      // 2c. Add Caregivers Markers
       caregivers.forEach((cg) => {
-        if (cg.latitude === undefined || cg.longitude === undefined || cg.latitude === null || cg.longitude === null) {
+        if (
+          cg.latitude === undefined ||
+          cg.longitude === undefined ||
+          cg.latitude === null ||
+          cg.longitude === null ||
+          (cg.latitude === 0 && cg.longitude === 0)
+        ) {
           return; // Skip if no valid coordinates
         }
         
         const isSelected = selectedCaregiverId === cg.id;
+        const initials = (cg.fullName || 'CG')
+          .split(' ')
+          .map((p: string) => p[0])
+          .join('')
+          .slice(0, 2)
+          .toUpperCase();
+
+        const avatarHtml = cg.avatarUrl
+          ? `<img src="${cg.avatarUrl}" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';" class="h-full w-full object-cover" /><div style="display:none;width:100%;height:100%;align-items:center;justify-content:center;background:linear-gradient(135deg,#2563eb,#4f46e5);color:#fff;font-weight:900;font-size:13px;">${initials}</div>`
+          : `<div style="display:flex;width:100%;height:100%;align-items:center;justify-content:center;background:linear-gradient(135deg,#2563eb,#4f46e5);color:#fff;font-weight:900;font-size:13px;">${initials}</div>`;
+
+        const popupAvatarHtml = cg.avatarUrl
+          ? `<img src="${cg.avatarUrl}" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';" style="width: 38px; height: 38px; border-radius: 10px; object-fit: cover; border: 1.5px solid #e2e8f0; background: #f8fafc;" /><div style="display:none;width:38px;height:38px;border-radius:10px;align-items:center;justify-content:center;background:linear-gradient(135deg,#2563eb,#4f46e5);color:#fff;font-weight:900;font-size:12px;">${initials}</div>`
+          : `<div style="display:flex;width:38px;height:38px;border-radius:10px;align-items:center;justify-content:center;background:linear-gradient(135deg,#2563eb,#4f46e5);color:#fff;font-weight:900;font-size:12px;">${initials}</div>`;
 
         const caregiverIcon = L.divIcon({
           className: 'custom-caregiver-marker',
@@ -166,7 +165,7 @@ export default function GoogleMap({
                   ? 'border-blue-600 scale-110 shadow-lg shadow-blue-500/30 ring-4 ring-blue-500/20'
                   : 'border-slate-200 shadow-md bg-white'
               } overflow-hidden bg-slate-100 transition-all">
-                <img src="${cg.avatarUrl}" class="h-full w-full object-cover" />
+                ${avatarHtml}
               </div>
               <div class="absolute -bottom-1 h-3 w-3 rounded-full ${
                 isSelected ? 'bg-blue-600 border-2 border-white' : 'bg-cyan-500 border border-white'
@@ -177,12 +176,15 @@ export default function GoogleMap({
           iconAnchor: [22, 48],
         });
 
-        const marker = L.marker([cg.latitude, cg.longitude], { icon: caregiverIcon }).addTo(layersGroup);
+        const marker = L.marker([cg.latitude, cg.longitude], {
+          icon: caregiverIcon,
+          zIndexOffset: isSelected ? 1000 : 0,
+        }).addTo(layersGroup);
 
         const popupContent = `
           <div style="font-family: Inter, sans-serif; min-width: 175px; padding: 6px; color: #0f172a;">
             <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 8px;">
-              <img src="${cg.avatarUrl}" style="width: 38px; height: 38px; border-radius: 10px; object-fit: cover; border: 1.5px solid #e2e8f0; background: #f8fafc;" />
+              ${popupAvatarHtml}
               <div>
                 <b style="font-size: 13px; color: #0f172a; display: block; line-height: 1.2; font-weight: 800;">${cg.fullName}</b>
                 <span style="font-size: 11.5px; color: #2563eb; font-weight: 800;">$${cg.hourlyRate}/hr</span>
@@ -226,16 +228,12 @@ export default function GoogleMap({
         }
       });
 
-      // Fit bounds to show all visible caregivers and user on map
-      if (!selectedCaregiverId) {
-        const validCgs = caregivers.filter((cg) => cg.latitude && cg.longitude);
-        if (validCgs.length > 0) {
-          const bounds = L.latLngBounds([
-            [userLat, userLng],
-            ...validCgs.map((cg) => [cg.latitude, cg.longitude]),
-          ]);
-          map.fitBounds(bounds, { padding: [40, 40], maxZoom: 12 });
-        }
+      // Fit bounds to show all visible caregivers on map
+      if (!selectedCaregiverId && validCgs.length > 0) {
+        const bounds = L.latLngBounds(
+          validCgs.map((cg) => [cg.latitude, cg.longitude])
+        );
+        map.fitBounds(bounds, { padding: [40, 40], maxZoom: 12 });
       }
     } catch (err) {
       console.error('Error rendering Leaflet Map layers:', err);

@@ -46,16 +46,30 @@ export default function AdminDashboard() {
   const activeBookingsCount = bookings.filter(b => b.status === 'accepted').length || 1;
   const totalUsersCount = caregivers.length + 5; // Total accounts (simulated: caregivers + families + admins)
 
+  const [realPlatformRevenue, setRealPlatformRevenue] = useState<number | null>(null);
+
+  useEffect(() => {
+    fetch('/api/admin/wallet', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.overview?.totalPlatformCommissionCents !== undefined) {
+          setRealPlatformRevenue(Number((data.overview.totalPlatformCommissionCents / 100).toFixed(2)));
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   const totalRevenue = useMemo(() => {
+    if (realPlatformRevenue !== null) return realPlatformRevenue;
     const completedJobs = bookings.filter(b => b.status === 'completed');
-    const calc = completedJobs.reduce((sum, job) => {
+    return completedJobs.reduce((sum, job) => {
+      if (job.platformFee) return sum + Number(job.platformFee);
       const start = new Date(job.startDate).getTime();
       const end = new Date(job.endDate).getTime();
       const hours = Math.max(1, Math.round((end - start) / (1000 * 60 * 60)));
-      return sum + hours * 25 * 0.10;
+      return sum + Number((hours * 25 * 0.12).toFixed(2));
     }, 0);
-    return calc > 0 ? calc : 75.00;
-  }, [bookings]);
+  }, [bookings, realPlatformRevenue]);
 
   const formatDate = (isoString: string) => {
     return new Date(isoString).toLocaleDateString([], {
@@ -190,7 +204,7 @@ export default function AdminDashboard() {
           </div>
           <div className="mt-4">
             <h2 className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight">${totalRevenue.toFixed(2)}</h2>
-            <p className="mt-1 text-[10px] font-black uppercase tracking-widest text-slate-500">COMM. REVENUE (10%)</p>
+            <p className="mt-1 text-[10px] font-black uppercase tracking-widest text-slate-500">COMM. REVENUE (12%)</p>
           </div>
         </div>
 

@@ -57,9 +57,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: `Cannot pay for booking with status: ${booking.status}` }, { status: 400 });
     }
 
-    // 2. Determine price (if total_amount not yet calculated, compute based on duration & rate)
-    let totalUSD = Number(booking.total_amount || 0);
-    if (totalUSD <= 0) {
+    // 2. Determine price in EUR (if total_amount not yet calculated, compute based on duration & rate)
+    let totalEUR = Number(booking.total_amount || 0);
+    if (totalEUR <= 0) {
       const cgProf = Array.isArray(booking.caregiver_profiles)
         ? booking.caregiver_profiles[0]
         : booking.caregiver_profiles;
@@ -69,19 +69,21 @@ export async function POST(req: NextRequest) {
       const end = new Date(booking.end_date).getTime();
       const hours = Math.max(1, Math.ceil((end - start) / (1000 * 60 * 60)));
 
-      const caregiverSubtotal = hours * hourlyRate;
-      const fee = Number((caregiverSubtotal * 0.12).toFixed(2));
-      totalUSD = caregiverSubtotal + fee;
+      const totalCareSession = Number((hours * hourlyRate).toFixed(2));
+      totalEUR = totalCareSession;
     }
 
-    const split = calculateBookingSplit(totalUSD);
+    const split = calculateBookingSplit(totalEUR);
 
-    // 3. Create or reuse Stripe Payment Intent
+    // 3. Create or reuse real Stripe Payment Intent (strictly no sandbox/mock fallback)
+    if (!process.env.STRIPE_SECRET_KEY || process.env.STRIPE_SECRET_KEY.includes("dummy")) {
+      return NextResponse.json({ error: "Stripe is not configured on the server" }, { status: 500 });
+    }
+
     let clientSecret = "";
     let paymentIntentId = booking.payment_intent_id;
-    let isSandbox = !process.env.STRIPE_SECRET_KEY || process.env.STRIPE_SECRET_KEY.includes("dummy");
 
-    if (!isSandbox && paymentIntentId && !paymentIntentId.startsWith("pi_mock_") && !paymentIntentId.startsWith("pi_sandbox_")) {
+    if (paymentIntentId && !paymentIntentId.startsWith("pi_mock_") && !paymentIntentId.startsWith("pi_sandbox_")) {
       try {
         const existingPI = await stripe.paymentIntents.retrieve(paymentIntentId);
         if (existingPI && existingPI.status !== "canceled") {
@@ -92,38 +94,31 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    if (!clientSecret && !isSandbox) {
-      try {
-        const b = booking as any;
-        const serviceName = (Array.isArray(b.services) ? b.services[0]?.name : b.services?.name) || "Care Service";
-        
-        const paymentIntent = await stripe.paymentIntents.create({
-          amount: split.totalCents,
-          currency: "usd",
-          payment_method_types: ["card"],
-          description: `Domicare Booking: ${serviceName} (${booking.id.slice(0, 8)})`,
-          metadata: {
-            booking_id: booking.id,
-            user_id: user.id,
-            caregiver_id: booking.caregiver_id,
-            platform_fee_cents: split.platformFeeCents,
-            caregiver_payout_cents: split.caregiverPayoutCents,
-          },
-        });
+    if (!clientSecret) {
+      const b = booking as any;
+      const serviceName = (Array.isArray(b.services) ? b.services[0]?.name : b.services?.name) || "Care Service";
 
-        paymentIntentId = paymentIntent.id;
-        clientSecret = paymentIntent.client_secret || "";
-      } catch (stripeErr: any) {
-        console.warn("[Stripe] Real intent creation failed, falling back to sandbox mode:", stripeErr?.message);
-        isSandbox = true;
-      }
+      const paymentIntent = await stripe.paymentIntents.create({
+        amount: split.totalCents,
+        currency: "usd",
+        payment_method_types: ["card"],
+        transfer_group: booking.id,
+        description: `DomiCare Booking: ${serviceName} (${booking.id.slice(0, 8)})`,
+        metadata: {
+          booking_id: booking.id,
+          user_id: user.id,
+          caregiver_id: booking.caregiver_id,
+          platform_fee_cents: String(split.platformFeeCents),
+          caregiver_payout_cents: String(split.caregiverPayoutCents),
+        },
+      });
+
+      paymentIntentId = paymentIntent.id;
+      clientSecret = paymentIntent.client_secret || "";
     }
 
-    // Sandbox / Mock fallback if Stripe keys are unconfigured
-    if (isSandbox || !clientSecret) {
-      paymentIntentId = `pi_sandbox_${booking.id.replace(/-/g, '').slice(0, 16)}`;
-      clientSecret = `${paymentIntentId}_secret_sandbox_${Date.now()}`;
-      isSandbox = true;
+    if (!clientSecret || !paymentIntentId) {
+      return NextResponse.json({ error: "Failed to initialize Stripe PaymentIntent" }, { status: 500 });
     }
 
     // 4. Update booking record in Supabase with payment calculation details
@@ -134,6 +129,7 @@ export async function POST(req: NextRequest) {
         total_amount: split.totalAmountUSD,
         platform_fee: split.platformFeeUSD,
         caregiver_payout: split.caregiverPayoutUSD,
+        currency: "USD",
         updated_at: new Date().toISOString(),
       })
       .eq("id", booking.id);
@@ -141,7 +137,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       clientSecret,
       paymentIntentId,
-      isSandbox,
+      isSandbox: false,
+      currency: "usd",
       totalAmountUSD: split.totalAmountUSD,
       platformFeeUSD: split.platformFeeUSD,
       caregiverPayoutUSD: split.caregiverPayoutUSD,

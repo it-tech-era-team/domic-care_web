@@ -429,9 +429,9 @@ export default function StripePaymentModal({
         } else {
           setIsSandbox(Boolean(data.isSandbox || data.clientSecret?.includes('sandbox') || data.clientSecret?.includes('mock')));
           setClientSecret(data.clientSecret);
-          setTotalAmountUSD(data.totalAmountUSD);
-          setPlatformFeeUSD(data.platformFeeUSD);
-          setCaregiverPayoutUSD(data.caregiverPayoutUSD);
+          setTotalAmountUSD(data.totalAmountEUR ?? data.totalAmountUSD);
+          setPlatformFeeUSD(data.platformFeeEUR ?? data.platformFeeUSD);
+          setCaregiverPayoutUSD(data.caregiverPayoutEUR ?? data.caregiverPayoutUSD);
         }
       } catch (err) {
         console.error('Error initiating payment:', err);

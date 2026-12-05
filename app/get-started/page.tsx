@@ -212,7 +212,7 @@ export default function GetStarted() {
                     </div>
 
                     <a
-                      href="/api/auth/google"
+                      href={`/api/auth/google?role=${selectedRole}`}
                       className="w-full flex items-center justify-center gap-2.5 rounded-2xl border border-slate-200 bg-white py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 transition-all shadow-xs"
                     >
                       <svg className="h-4 w-4" viewBox="0 0 24 24">

@@ -7,8 +7,13 @@ const SMTP_PORT = Number(process.env.SMTP_PORT || 465);
 const SMTP_SECURE = process.env.SMTP_SECURE === "true" || SMTP_PORT === 465;
 const SMTP_USER = process.env.SMTP_USER || "";
 const SMTP_PASS = process.env.SMTP_PASS || "";
-const SMTP_FROM_EMAIL = SMTP_USER || "support@domiccare.com";
-const SMTP_FROM_NAME = "DomicCare Support";
+const RAW_SMTP_FROM = (process.env.SMTP_FROM || "").trim();
+const SMTP_FROM_EMAIL = RAW_SMTP_FROM.includes("<")
+  ? (RAW_SMTP_FROM.match(/<([^>]+)>/)?.[1] || SMTP_USER || "support@domiccare.com")
+  : (RAW_SMTP_FROM || SMTP_USER || "support@domiccare.com");
+const SMTP_FROM_NAME = RAW_SMTP_FROM.includes("<")
+  ? (RAW_SMTP_FROM.split("<")[0].replace(/["']/g, "").trim() || "DomicCare Support")
+  : "DomicCare Support";
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || process.env.NEXT_PUBLIC_SITE_URL || "https://domiccare.com";
 
 /**
@@ -342,16 +347,16 @@ export async function sendClientPaymentReceiptEmail({
     </table>
 
     <div style="font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.8px; color: #64748b; margin-top: 22px; margin-bottom: 10px;">
-      Payment Breakdown (USD)
+      Payment Summary (USD)
     </div>
     <table width="100%" cellpadding="0" cellspacing="0" style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 16px; margin: 18px 0;">
       <tr>
-        <td style="padding: 5px 12px; color: #475569; font-size: 13.5px;">Caregiver Service Fee:</td>
-        <td style="padding: 5px 12px; text-align: right; font-weight: 600; font-size: 13.5px;">$${Number(caregiverPayout).toFixed(2)}</td>
+        <td style="padding: 5px 12px; color: #475569; font-size: 13.5px;">Care Service Total:</td>
+        <td style="padding: 5px 12px; text-align: right; font-weight: 600; font-size: 13.5px;">$${Number(totalAmount).toFixed(2)}</td>
       </tr>
       <tr>
-        <td style="padding: 5px 12px; color: #475569; font-size: 13.5px;">Platform Guarantee & Escrow:</td>
-        <td style="padding: 5px 12px; text-align: right; font-weight: 600; font-size: 13.5px;">$${Number(platformFee).toFixed(2)}</td>
+        <td style="padding: 5px 12px; color: #475569; font-size: 13.5px;">Platform Protection & Escrow:</td>
+        <td style="padding: 5px 12px; text-align: right; font-weight: 600; color: #059669; font-size: 13.5px;">Included</td>
       </tr>
       <tr style="border-top: 1px solid #e2e8f0;">
         <td style="padding: 10px 12px 5px; color: #0f172a; font-weight: 800; font-size: 15px;">Total Paid:</td>
@@ -465,6 +470,268 @@ export async function sendCaregiverPaymentReceivedEmail({
   return sendEmail({
     to,
     subject: `Payment Received & Appointment Confirmed - DomicCare`,
+    html,
+  });
+}
+
+/**
+ * 5. Caregiver Notification: New Pending Booking / Job Request Received
+ */
+export async function sendBookingRequestReceivedToCaregiverEmail({
+  to,
+  caregiverName,
+  clientName,
+  serviceName,
+  appointmentDateTime,
+  location,
+  estimatedPayout,
+  notes,
+  bookingId,
+  dashboardUrl = `${APP_URL}/caregiver/bookings`,
+}: {
+  to: string;
+  caregiverName: string;
+  clientName: string;
+  serviceName: string;
+  appointmentDateTime: string;
+  location: string;
+  estimatedPayout: number | string;
+  notes?: string;
+  bookingId: string;
+  dashboardUrl?: string;
+}) {
+  const contentHtml = `
+    <div class="greeting">New Care Job Request Received! 📋</div>
+    <p style="font-size: 14px; color: #475569; margin: 0 0 16px;">
+      Hello <strong>${caregiverName}</strong>, <strong>${clientName}</strong> has sent you a new booking request on DomicCare. Please review the details below and accept or decline in your Caregiver Portal.
+    </p>
+
+    <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse: collapse; margin-bottom: 18px;">
+      <tr>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #f1f5f9; font-size: 13.5px; color: #64748b; font-weight: 600; width: 38%;">Request ID</td>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #f1f5f9; font-size: 13.5px; color: #0f172a; font-weight: 700;">#${bookingId.slice(0, 8).toUpperCase()}</td>
+      </tr>
+      <tr>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #f1f5f9; font-size: 13.5px; color: #64748b; font-weight: 600;">Family / Client</td>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #f1f5f9; font-size: 13.5px; color: #0f172a; font-weight: 700;">${clientName}</td>
+      </tr>
+      <tr>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #f1f5f9; font-size: 13.5px; color: #64748b; font-weight: 600;">Service</td>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #f1f5f9; font-size: 13.5px; color: #0f172a; font-weight: 700;">${serviceName}</td>
+      </tr>
+      <tr>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #f1f5f9; font-size: 13.5px; color: #64748b; font-weight: 600;">Date & Time</td>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #f1f5f9; font-size: 13.5px; color: #0f172a; font-weight: 700;">${appointmentDateTime}</td>
+      </tr>
+      <tr>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #f1f5f9; font-size: 13.5px; color: #64748b; font-weight: 600;">Care Location</td>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #f1f5f9; font-size: 13.5px; color: #0f172a; font-weight: 700;">${location}</td>
+      </tr>
+      <tr>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #f1f5f9; font-size: 13.5px; color: #64748b; font-weight: 600;">Estimated Payout</td>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #f1f5f9; font-size: 13.5px; color: #059669; font-weight: 800;">$${Number(estimatedPayout).toFixed(2)} USD</td>
+      </tr>
+      ${notes ? `<tr>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #f1f5f9; font-size: 13.5px; color: #64748b; font-weight: 600;">Care Notes</td>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #f1f5f9; font-size: 13.5px; color: #334155;">${notes}</td>
+      </tr>` : ""}
+    </table>
+
+    <div style="text-align: center; margin: 26px 0 10px;">
+      <a href="${dashboardUrl}" class="button" target="_blank">Review Request in Caregiver Portal &rarr;</a>
+    </div>
+  `;
+
+  const html = renderEmailShell({
+    badgeText: "New Job Request",
+    badgeBg: "#fef3c7",
+    badgeColor: "#b45309",
+    badgeBorder: "1px solid #fde68a",
+    contentHtml,
+  });
+
+  return sendEmail({
+    to,
+    subject: `New Care Job Request from ${clientName} - DomicCare`,
+    html,
+  });
+}
+
+/**
+ * 6. Family Confirmation: Booking / Job Request Sent (Pending Caregiver Review)
+ */
+export async function sendBookingRequestConfirmationToFamilyEmail({
+  to,
+  userName,
+  caregiverName,
+  serviceName,
+  appointmentDateTime,
+  location,
+  totalAmount,
+  bookingId,
+  dashboardUrl = `${APP_URL}/user/bookings`,
+}: {
+  to: string;
+  userName: string;
+  caregiverName: string;
+  serviceName: string;
+  appointmentDateTime: string;
+  location: string;
+  totalAmount: number | string;
+  bookingId: string;
+  dashboardUrl?: string;
+}) {
+  const contentHtml = `
+    <div class="greeting">Booking Request Sent! ⏳</div>
+    <p style="font-size: 14px; color: #475569; margin: 0 0 16px;">
+      Hello <strong>${userName}</strong>, your care request has been sent to <strong>${caregiverName}</strong> and is currently <strong>pending review</strong>. You will only be asked to complete payment once the caregiver accepts your request.
+    </p>
+
+    <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse: collapse; margin-bottom: 18px;">
+      <tr>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #f1f5f9; font-size: 13.5px; color: #64748b; font-weight: 600; width: 38%;">Request ID</td>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #f1f5f9; font-size: 13.5px; color: #0f172a; font-weight: 700;">#${bookingId.slice(0, 8).toUpperCase()}</td>
+      </tr>
+      <tr>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #f1f5f9; font-size: 13.5px; color: #64748b; font-weight: 600;">Caregiver</td>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #f1f5f9; font-size: 13.5px; color: #0f172a; font-weight: 700;">${caregiverName}</td>
+      </tr>
+      <tr>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #f1f5f9; font-size: 13.5px; color: #64748b; font-weight: 600;">Service</td>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #f1f5f9; font-size: 13.5px; color: #0f172a; font-weight: 700;">${serviceName}</td>
+      </tr>
+      <tr>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #f1f5f9; font-size: 13.5px; color: #64748b; font-weight: 600;">Date & Time</td>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #f1f5f9; font-size: 13.5px; color: #0f172a; font-weight: 700;">${appointmentDateTime}</td>
+      </tr>
+      <tr>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #f1f5f9; font-size: 13.5px; color: #64748b; font-weight: 600;">Care Location</td>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #f1f5f9; font-size: 13.5px; color: #0f172a; font-weight: 700;">${location}</td>
+      </tr>
+      <tr>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #f1f5f9; font-size: 13.5px; color: #64748b; font-weight: 600;">Estimated Total</td>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #f1f5f9; font-size: 13.5px; color: #2563eb; font-weight: 800;">$${Number(totalAmount).toFixed(2)} USD</td>
+      </tr>
+    </table>
+
+    <div style="text-align: center; margin: 26px 0 10px;">
+      <a href="${dashboardUrl}" class="button" target="_blank">Track Request in My Bookings &rarr;</a>
+    </div>
+  `;
+
+  const html = renderEmailShell({
+    badgeText: "Pending Review",
+    badgeBg: "#eff6ff",
+    badgeColor: "#1d4ed8",
+    badgeBorder: "1px solid #bfdbfe",
+    contentHtml,
+  });
+
+  return sendEmail({
+    to,
+    subject: `Booking Request Sent to ${caregiverName} - DomicCare`,
+    html,
+  });
+}
+
+/**
+ * 7. Family Notification: Caregiver Accepted Request (Payment Ready)
+ */
+export async function sendBookingAcceptedByCaregiverEmail({
+  to,
+  userName,
+  caregiverName,
+  serviceName,
+  appointmentDateTime,
+  location,
+  totalAmount,
+  bookingId,
+  dashboardUrl = `${APP_URL}/user/bookings`,
+}: {
+  to: string;
+  userName: string;
+  caregiverName: string;
+  serviceName: string;
+  appointmentDateTime: string;
+  location: string;
+  totalAmount: number | string;
+  bookingId: string;
+  dashboardUrl?: string;
+}) {
+  const contentHtml = `
+    <div class="greeting">Good News! ${caregiverName} Accepted Your Request ✅</div>
+    <p style="font-size: 14px; color: #475569; margin: 0 0 16px;">
+      Hello <strong>${userName}</strong>, <strong>${caregiverName}</strong> has accepted your care request for <strong>${serviceName}</strong> on <strong>${appointmentDateTime}</strong>. Please complete payment of <strong>$${Number(totalAmount).toFixed(2)} USD</strong> to lock in your appointment.
+    </p>
+
+    <div class="callout-box">
+      <div style="font-weight: 700; color: #1e40af; margin-bottom: 4px; font-size: 13.5px;">Booking #${bookingId.slice(0, 8).toUpperCase()} • ${location}</div>
+      <div style="font-size: 13px; color: #475569;">Total Due: <strong>$${Number(totalAmount).toFixed(2)} USD</strong> (Protected by DomicCare Escrow)</div>
+    </div>
+
+    <div style="text-align: center; margin: 26px 0 10px;">
+      <a href="${dashboardUrl}" class="button" target="_blank">Complete Payment Now &rarr;</a>
+    </div>
+  `;
+
+  const html = renderEmailShell({
+    badgeText: "Awaiting Payment",
+    badgeBg: "#ecfdf5",
+    badgeColor: "#059669",
+    badgeBorder: "1px solid #a7f3d0",
+    contentHtml,
+  });
+
+  return sendEmail({
+    to,
+    subject: `${caregiverName} Accepted Your Request — Complete Payment - DomicCare`,
+    html,
+  });
+}
+
+/**
+ * 8. Caregiver / Provider Application Pending Review Confirmation Email
+ */
+export async function sendCaregiverApplicationPendingEmail({
+  to,
+  fullName,
+  profileUrl = `${APP_URL}/caregiver/profile`,
+}: {
+  to: string;
+  fullName: string;
+  profileUrl?: string;
+}) {
+  const contentHtml = `
+    <div class="greeting">Application Received & Under Review! 📝</div>
+    <p style="font-size: 14px; color: #475569; margin: 0 0 16px;">
+      Hello <strong>${fullName}</strong>, thank you for submitting your caregiver profile and verification details to DomicCare. Your application is currently <strong>pending review</strong> by our administration team.
+    </p>
+
+    <div class="callout-box">
+      <div style="font-weight: 700; color: #1e40af; margin-bottom: 6px; font-size: 13.5px;">What happens next?</div>
+      <ul style="margin: 0; padding-left: 18px; font-size: 13px; color: #334155;">
+        <li style="margin-bottom: 4px;">Our team verifies your qualifications, bio, and uploaded identity/medical documents.</li>
+        <li style="margin-bottom: 4px;">Review typically takes <strong>24–48 business hours</strong>.</li>
+        <li>Once approved, your profile will appear in family search results and you can start receiving care bookings.</li>
+      </ul>
+    </div>
+
+    <div style="text-align: center; margin: 26px 0 10px;">
+      <a href="${profileUrl}" class="button" target="_blank">View Application Status &rarr;</a>
+    </div>
+  `;
+
+  const html = renderEmailShell({
+    badgeText: "Pending Review",
+    badgeBg: "#fef3c7",
+    badgeColor: "#b45309",
+    badgeBorder: "1px solid #fde68a",
+    contentHtml,
+  });
+
+  return sendEmail({
+    to,
+    subject: `Caregiver Application Received — Pending Review - DomicCare`,
     html,
   });
 }

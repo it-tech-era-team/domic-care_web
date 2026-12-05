@@ -31,13 +31,13 @@ export function formatRate(hourlyRate: number | null | undefined): string {
 }
 
 /**
- * Calculate rate, platform fee, and total amount
+ * Calculate rate, platform fee (12% deducted from caregiver payout), and family total amount
  */
 export function calculatePricing(hours: number, hourlyRate: number) {
   const safeHours = Math.max(0.5, hours);
-  const caregiverPayout = Number((safeHours * hourlyRate).toFixed(2));
-  const platformFee = Number((caregiverPayout * CURRENCY.PLATFORM_FEE_RATE).toFixed(2));
-  const totalAmount = Number((caregiverPayout + platformFee).toFixed(2));
+  const totalAmount = Number((safeHours * hourlyRate).toFixed(2));
+  const platformFee = Number((totalAmount * CURRENCY.PLATFORM_FEE_RATE).toFixed(2));
+  const caregiverPayout = Number((totalAmount - platformFee).toFixed(2));
 
   return {
     hours: safeHours,

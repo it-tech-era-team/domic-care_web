@@ -1,7 +1,8 @@
 import Stripe from "stripe";
 
 // Read Stripe secret key. If missing at build time, supply a dummy key format so Stripe() does not crash during Next.js static evaluation.
-const stripeSecretKey = process.env.STRIPE_SECRET_KEY || "sk_test_dummy_key_for_build_environment_only_123456789";
+const stripeSecretKey =
+  process.env.STRIPE_SECRET_KEY || "sk_test_dummy_key_for_build_environment_only_123456789";
 
 if (!process.env.STRIPE_SECRET_KEY) {
   console.warn("STRIPE_SECRET_KEY is missing from environment variables.");
@@ -11,181 +12,362 @@ export const stripe = new Stripe(stripeSecretKey, {
   typescript: true,
 });
 
-export const PLATFORM_FEE_PERCENTAGE = 0.12; // 12% Platform Fee
+export const PLATFORM_FEE_BPS = 1200; // 12.00% Platform Commission
+export const PLATFORM_FEE_PERCENTAGE = 0.12;
+export const DEFAULT_MINIMUM_PAYOUT_CENTS = 5000; // $50.00 USD
+export const SETTLEMENT_CURRENCY = "usd";
+
+export type StripeFeePolicy = "caregiver_bears" | "platform_absorbs";
+
+export type ConnectOnboardingStatus =
+  | "not_started"
+  | "onboarding_pending"
+  | "verification_pending"
+  | "action_required"
+  | "verified"
+  | "restricted"
+  | "disabled";
+
+export interface BookingSplitCentsResult {
+  grossAmountCents: number;
+  platformFeeCents: number;
+  stripeFeeCents: number;
+  caregiverNetCents: number;
+  feeBearer: "caregiver" | "platform";
+  currency: "usd";
+}
 
 /**
- * Calculates platform fee (12%) and caregiver payout (88%)
+ * Pure integer-cent financial split calculation (USD cents only, zero floating-point math).
  */
-export function calculateBookingSplit(totalAmountUSD: number) {
-  const amountCents = Math.round(totalAmountUSD * 100);
-  const platformFeeCents = Math.round(amountCents * PLATFORM_FEE_PERCENTAGE);
-  const caregiverPayoutCents = amountCents - platformFeeCents;
+export function calculateBookingSplitCents(
+  grossAmountCents: number,
+  stripeFeeCents: number = 0,
+  feePolicy: StripeFeePolicy = "caregiver_bears",
+  platformFeeBps: number = PLATFORM_FEE_BPS
+): BookingSplitCentsResult {
+  const safeGross = Math.max(0, Math.round(grossAmountCents));
+  const safeStripeFee = Math.max(0, Math.round(stripeFeeCents));
+  const platformFeeCents = Math.round((safeGross * platformFeeBps) / 10000);
+  const feeBearer = feePolicy === "caregiver_bears" ? "caregiver" : "platform";
+
+  const rawNet =
+    feeBearer === "caregiver"
+      ? safeGross - platformFeeCents - safeStripeFee
+      : safeGross - platformFeeCents;
 
   return {
-    totalAmountUSD: Number(totalAmountUSD.toFixed(2)),
-    platformFeeUSD: Number((platformFeeCents / 100).toFixed(2)),
-    caregiverPayoutUSD: Number((caregiverPayoutCents / 100).toFixed(2)),
-    totalCents: amountCents,
+    grossAmountCents: safeGross,
     platformFeeCents,
-    caregiverPayoutCents,
+    stripeFeeCents: safeStripeFee,
+    caregiverNetCents: Math.max(0, rawNet),
+    feeBearer,
+    currency: "usd",
   };
 }
 
 /**
- * Ensures a caregiver has a valid Stripe Connected Account ID
+ * Backward-compatible USD booking split helper (uses integer cents internally).
  */
-export async function ensureStripeCaregiverAccount(
+export function calculateBookingSplit(totalAmountUSD: number) {
+  const split = calculateBookingSplitCents(Math.round(totalAmountUSD * 100), 0, "caregiver_bears");
+  const totalRounded = Number((split.grossAmountCents / 100).toFixed(2));
+  const platformFeeRounded = Number((split.platformFeeCents / 100).toFixed(2));
+  const caregiverPayoutRounded = Number((split.caregiverNetCents / 100).toFixed(2));
+
+  return {
+    totalAmountUSD: totalRounded,
+    platformFeeUSD: platformFeeRounded,
+    caregiverPayoutUSD: caregiverPayoutRounded,
+    // Legacy aliases
+    totalAmountEUR: totalRounded,
+    platformFeeEUR: platformFeeRounded,
+    caregiverPayoutEUR: caregiverPayoutRounded,
+    totalCents: split.grossAmountCents,
+    platformFeeCents: split.platformFeeCents,
+    caregiverPayoutCents: split.caregiverNetCents,
+  };
+}
+
+/**
+ * Creates or returns an Express Stripe Connected Account (global, no country lock-in).
+ * Never collects or stores raw bank/IBAN credentials.
+ */
+export async function createOrGetExpressAccount(
   caregiverId: string,
   email: string,
   fullName: string,
-  existingAccountId?: string | null
-): Promise<string | null> {
+  existingAccountId?: string | null,
+  country?: string | null
+): Promise<Stripe.Account> {
   if (existingAccountId) {
-    return existingAccountId;
+    return await stripe.accounts.retrieve(existingAccountId);
   }
 
-  // 1. Try Custom account creation with full US test capability configuration
-  try {
-    const account = await stripe.accounts.create({
-      type: "custom",
-      country: "US",
-      email: email || `caregiver_${caregiverId.slice(0, 8)}@example.com`,
-      business_type: "individual",
-      individual: {
-        first_name: fullName.split(" ")[0] || "Caregiver",
-        last_name: fullName.split(" ").slice(1).join(" ") || "Pro",
-        email: email || `caregiver_${caregiverId.slice(0, 8)}@example.com`,
-        dob: { day: 1, month: 1, year: 1990 },
-        address: {
-          line1: "123 Health St",
-          city: "San Francisco",
-          state: "CA",
-          postal_code: "94111",
-          country: "US",
-        },
-        ssn_last_4: "0000",
-      },
-      capabilities: {
-        transfers: { requested: true },
-        card_payments: { requested: true },
-      },
-      business_profile: {
-        mcc: "8099",
-        url: "https://domicare.com",
-      },
-      tos_acceptance: {
-        date: Math.floor(Date.now() / 1000),
-        ip: "127.0.0.1",
-      },
-    });
-    if (account?.id) return account.id;
-  } catch (err: any) {
-    console.warn("[Stripe] Custom account creation note:", err?.message || err);
-  }
-
-  // 2. Try Express account creation
-  try {
-    const account = await stripe.accounts.create({
-      type: "express",
-      country: "US",
-      email: email || `caregiver_${caregiverId.slice(0, 8)}@example.com`,
-      capabilities: {
-        transfers: { requested: true },
-      },
-    });
-    if (account?.id) return account.id;
-  } catch (err: any) {
-    console.warn("[Stripe] Express account creation note:", err?.message || err);
-  }
-
-  return null;
-}
-
-/**
- * Attaches bank account details to caregiver's Stripe Account
- */
-export async function attachCaregiverBankAccount(
-  stripeAccountId: string,
-  routingNumber: string,
-  accountNumber: string,
-  accountHolderName: string
-) {
-  const token = await stripe.tokens.create({
-    bank_account: {
-      country: "US",
-      currency: "usd",
-      routing_number: routingNumber,
-      account_number: accountNumber,
-      account_holder_name: accountHolderName,
-      account_holder_type: "individual",
+  const createParams: Stripe.AccountCreateParams = {
+    type: "express",
+    email: email || `caregiver_${caregiverId.slice(0, 8)}@domicare.com`,
+    capabilities: {
+      transfers: { requested: true },
     },
-  });
+    business_type: "individual",
+    business_profile: {
+      mcc: "8099",
+      product_description: "In-home caregiving and personal care services on DomiCare",
+    },
+    settings: {
+      payouts: {
+        schedule: {
+          interval: "daily",
+        },
+      },
+    },
+    metadata: {
+      caregiver_id: caregiverId,
+      caregiver_name: fullName || "Caregiver",
+      platform: "domicare",
+    },
+  };
 
-  const externalAccount = await stripe.accounts.createExternalAccount(stripeAccountId, {
-    external_account: token.id,
-  });
+  if (country && country.trim().length === 2) {
+    createParams.country = country.trim().toUpperCase();
+  }
 
-  return externalAccount;
+  return await stripe.accounts.create(createParams);
 }
 
 /**
- * Executes transfer of 88% booking payout to caregiver's Stripe account
- * Handles multi-currency platform conversion (e.g. USD charge -> EUR balance transaction)
+ * Generates a Stripe-hosted onboarding link for Express Connect accounts.
+ */
+export async function createOnboardingAccountLink(
+  stripeAccountId: string,
+  returnUrl: string,
+  refreshUrl: string
+) {
+  return await stripe.accountLinks.create({
+    account: stripeAccountId,
+    return_url: returnUrl,
+    refresh_url: refreshUrl,
+    type: "account_onboarding",
+  });
+}
+
+/**
+ * Generates a Stripe-hosted Express Dashboard login link so caregivers can manage bank details & payouts.
+ */
+export async function createExpressDashboardLoginLink(stripeAccountId: string) {
+  return await stripe.accounts.createLoginLink(stripeAccountId);
+}
+
+export interface SyncedConnectStatus {
+  onboardingStatus: ConnectOnboardingStatus;
+  chargesEnabled: boolean;
+  payoutsEnabled: boolean;
+  detailsSubmitted: boolean;
+  country: string | null;
+  defaultCurrency: string;
+  requirementsCurrentlyDue: string[];
+  requirementsEventuallyDue: string[];
+  disabledReason: string | null;
+  payoutScheduleInterval: string;
+}
+
+/**
+ * Maps a Stripe Account object into DomiCare's 8-state verification & payout status model.
+ */
+export function mapStripeAccountStatus(account: Stripe.Account): SyncedConnectStatus {
+  const currentlyDue = account.requirements?.currently_due || [];
+  const eventuallyDue = account.requirements?.eventually_due || [];
+  const disabledReason = account.requirements?.disabled_reason || null;
+  const payoutsEnabled = Boolean(account.payouts_enabled);
+  const chargesEnabled = Boolean(account.charges_enabled);
+  const detailsSubmitted = Boolean(account.details_submitted);
+
+  let onboardingStatus: ConnectOnboardingStatus = "onboarding_pending";
+
+  if (disabledReason && disabledReason.startsWith("rejected.")) {
+    onboardingStatus = "disabled";
+  } else if (disabledReason) {
+    onboardingStatus = "restricted";
+  } else if (payoutsEnabled && currentlyDue.length === 0) {
+    onboardingStatus = "verified";
+  } else if (currentlyDue.length > 0 && detailsSubmitted) {
+    onboardingStatus = "action_required";
+  } else if (detailsSubmitted && !payoutsEnabled) {
+    onboardingStatus = "verification_pending";
+  } else {
+    onboardingStatus = "onboarding_pending";
+  }
+
+  return {
+    onboardingStatus,
+    chargesEnabled,
+    payoutsEnabled,
+    detailsSubmitted,
+    country: account.country || null,
+    defaultCurrency: (account.default_currency || "usd").toLowerCase(),
+    requirementsCurrentlyDue: currentlyDue,
+    requirementsEventuallyDue: eventuallyDue,
+    disabledReason,
+    payoutScheduleInterval: account.settings?.payouts?.schedule?.interval || "daily",
+  };
+}
+
+export interface MappedPayoutFailure {
+  friendlyMessage: string;
+  isRetryable: boolean;
+  requiresBankUpdate: boolean;
+}
+
+/**
+ * Maps Stripe payout failure codes into clear caregiver-facing guidance and retry eligibility.
+ */
+export function mapStripePayoutFailure(
+  failureCode?: string | null,
+  failureMessage?: string | null
+): MappedPayoutFailure {
+  const code = (failureCode || "").toLowerCase();
+
+  switch (code) {
+    case "account_closed":
+      return {
+        friendlyMessage:
+          "Your payout could not be completed because the destination bank account is closed. Please connect an active account.",
+        isRetryable: false,
+        requiresBankUpdate: true,
+      };
+    case "invalid_account_number":
+    case "no_account":
+    case "bank_ownership_changed":
+      return {
+        friendlyMessage:
+          "Your bank account details could not be verified. Please update your bank information.",
+        isRetryable: false,
+        requiresBankUpdate: true,
+      };
+    case "insufficient_funds":
+      return {
+        friendlyMessage:
+          "Your payout is waiting because sufficient funds are not currently available.",
+        isRetryable: true,
+        requiresBankUpdate: false,
+      };
+    case "bank_account_restricted":
+    case "debit_not_authorized":
+    case "declined":
+      return {
+        friendlyMessage:
+          "Your bank rejected this payment. Please check your bank account or contact your bank.",
+        isRetryable: false,
+        requiresBankUpdate: true,
+      };
+    case "invalid_currency":
+    case "unsupported_card":
+      return {
+        friendlyMessage:
+          "This payout cannot be processed using the selected currency. Please contact support.",
+        isRetryable: false,
+        requiresBankUpdate: true,
+      };
+    case "could_not_process":
+      return {
+        friendlyMessage:
+          "Stripe could not process this payout temporarily. You can retry the payout.",
+        isRetryable: true,
+        requiresBankUpdate: false,
+      };
+    default:
+      return {
+        friendlyMessage:
+          failureMessage && !failureMessage.toLowerCase().includes("something went wrong")
+            ? `Your payout could not be completed: ${failureMessage}`
+            : "Your payout could not be completed. Please review your bank account details or contact support.",
+        isRetryable: false,
+        requiresBankUpdate: true,
+      };
+  }
+}
+
+/**
+ * Executes an idempotent Stripe Transfer in USD cents to the caregiver's Express account.
  */
 export async function transferPayoutToCaregiver({
   caregiverStripeAccountId,
   paymentIntentId,
+  payoutAmountCents,
   payoutAmountUSD,
   bookingId,
+  idempotencyKey,
 }: {
   caregiverStripeAccountId: string;
   paymentIntentId?: string | null;
-  payoutAmountUSD: number;
+  payoutAmountCents?: number;
+  payoutAmountUSD?: number;
   bookingId: string;
-}) {
+  idempotencyKey?: string;
+}): Promise<Stripe.Transfer> {
   let sourceChargeId: string | undefined = undefined;
-  let transferCurrency = "usd";
-  let payoutCents = Math.round(payoutAmountUSD * 100);
+  let transferCurrency: string = SETTLEMENT_CURRENCY;
+  let transferAmountCents =
+    typeof payoutAmountCents === "number"
+      ? Math.round(payoutAmountCents)
+      : Math.round((payoutAmountUSD ?? 0) * 100);
 
-  // If PaymentIntent exists, inspect charge & balance transaction currency
-  if (paymentIntentId) {
+  if (transferAmountCents <= 0) {
+    throw new Error("Transfer amount must be greater than 0 cents.");
+  }
+
+  if (paymentIntentId && !paymentIntentId.startsWith("pi_sandbox_") && !paymentIntentId.startsWith("pi_mock_")) {
     try {
-      const pi = await stripe.paymentIntents.retrieve(paymentIntentId);
-      const chargeId = typeof pi.latest_charge === "string" ? pi.latest_charge : pi.latest_charge?.id;
+      const pi = await stripe.paymentIntents.retrieve(paymentIntentId, {
+        expand: ["latest_charge.balance_transaction"],
+      });
+      const latestCharge =
+        pi.latest_charge && typeof pi.latest_charge !== "string" ? pi.latest_charge : null;
+      const chargeId = latestCharge?.id || (typeof pi.latest_charge === "string" ? pi.latest_charge : undefined);
 
       if (chargeId) {
         sourceChargeId = chargeId;
-        const charge = await stripe.charges.retrieve(chargeId);
-        
-        if (charge.balance_transaction) {
-          const balanceTxnId = typeof charge.balance_transaction === "string" 
-            ? charge.balance_transaction 
-            : charge.balance_transaction.id;
-            
-          const balanceTxn = await stripe.balanceTransactions.retrieve(balanceTxnId);
-          if (balanceTxn) {
-            transferCurrency = balanceTxn.currency;
-            payoutCents = Math.round(balanceTxn.amount * 0.88); // 88% of actual platform balance amount
+        const bt =
+          latestCharge?.balance_transaction && typeof latestCharge.balance_transaction !== "string"
+            ? latestCharge.balance_transaction
+            : null;
+        if (bt && bt.currency) {
+          transferCurrency = bt.currency.toLowerCase();
+          if (transferCurrency !== SETTLEMENT_CURRENCY && (pi.amount_received || pi.amount) > 0) {
+            const ratio = transferAmountCents / (pi.amount_received || pi.amount);
+            transferAmountCents = Math.min(bt.net, Math.max(1, Math.round(bt.amount * ratio)));
           }
         }
       }
     } catch (err: any) {
-      console.warn("[Stripe Transfer Helper] PaymentIntent inspect warning:", err?.message || err);
+      console.warn("[Stripe Transfer] PaymentIntent inspect warning:", err?.message || err);
     }
   }
 
   const transferParams: Stripe.TransferCreateParams = {
-    amount: payoutCents,
+    amount: transferAmountCents,
     currency: transferCurrency,
     destination: caregiverStripeAccountId,
     transfer_group: bookingId,
-    description: `Caregiver Payout (88%) for Booking ${bookingId.slice(0, 8)}`,
+    description: `DomiCare Caregiver Earnings for Booking ${bookingId.slice(0, 8)}`,
+    metadata: {
+      booking_id: bookingId,
+      usd_net_cents: String(
+        typeof payoutAmountCents === "number"
+          ? Math.round(payoutAmountCents)
+          : Math.round((payoutAmountUSD ?? 0) * 100)
+      ),
+    },
   };
 
   if (sourceChargeId) {
     transferParams.source_transaction = sourceChargeId;
   }
 
-  const transfer = await stripe.transfers.create(transferParams);
-  return transfer;
+  return await stripe.transfers.create(transferParams, {
+    idempotencyKey: idempotencyKey
+      ? `${idempotencyKey}_${transferCurrency}`
+      : `transfer_booking_${bookingId}_${transferCurrency}`,
+  });
 }

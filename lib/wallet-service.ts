@@ -1,0 +1,716 @@
+import Stripe from "stripe";
+import { createServerSupabaseClient } from "@/lib/supabase-server";
+import {
+  stripe,
+  PLATFORM_FEE_BPS,
+  DEFAULT_MINIMUM_PAYOUT_CENTS,
+  SETTLEMENT_CURRENCY,
+  StripeFeePolicy,
+  calculateBookingSplitCents,
+  mapStripeAccountStatus,
+  mapStripePayoutFailure,
+  transferPayoutToCaregiver,
+} from "@/lib/stripe";
+
+export interface WalletPolicy {
+  platform_fee_bps: number;
+  stripe_fee_policy: StripeFeePolicy;
+  minimum_payout_cents: number;
+  payout_schedule: "daily" | "manual";
+  currency: "usd";
+}
+
+export async function getWalletPolicy(): Promise<WalletPolicy> {
+  const supabase = createServerSupabaseClient();
+  const { data } = await supabase
+    .from("platform_settings")
+    .select("value")
+    .eq("key", "wallet_policy")
+    .maybeSingle();
+
+  const v = (data?.value || {}) as Partial<WalletPolicy>;
+  return {
+    platform_fee_bps: typeof v.platform_fee_bps === "number" ? v.platform_fee_bps : PLATFORM_FEE_BPS,
+    stripe_fee_policy:
+      v.stripe_fee_policy === "platform_absorbs" ? "platform_absorbs" : "caregiver_bears",
+    minimum_payout_cents:
+      typeof v.minimum_payout_cents === "number"
+        ? v.minimum_payout_cents
+        : DEFAULT_MINIMUM_PAYOUT_CENTS,
+    payout_schedule: v.payout_schedule === "manual" ? "manual" : "daily",
+    currency: "usd",
+  };
+}
+
+/**
+ * Notify all active Admin users of critical financial events (failed payouts, restricted accounts, disputes).
+ */
+export async function notifyAdminsFinancialAlert(
+  title: string,
+  message: string
+): Promise<void> {
+  try {
+    const supabase = createServerSupabaseClient();
+    const { data: admins } = await supabase
+      .from("profiles")
+      .select("id")
+      .eq("role", "admin")
+      .eq("is_deleted", false);
+
+    if (!admins || admins.length === 0) return;
+
+    await supabase.from("notifications").insert(
+      admins.map((admin) => ({
+        user_id: admin.id,
+        title,
+        message,
+        type: "financial_alert",
+        is_read: false,
+      }))
+    );
+  } catch (err) {
+    console.error("[notifyAdminsFinancialAlert] Error:", err);
+  }
+}
+
+/**
+ * Syncs a Stripe Connected Account's live status into caregiver_stripe_accounts & caregiver_profiles.
+ */
+export async function syncCaregiverStripeAccountRecord(
+  caregiverId: string,
+  account: Stripe.Account
+) {
+  const supabase = createServerSupabaseClient();
+  const mapped = mapStripeAccountStatus(account);
+
+  const { error: upsertErr } = await supabase
+    .from("caregiver_stripe_accounts")
+    .upsert(
+      {
+        caregiver_id: caregiverId,
+        stripe_account_id: account.id,
+        account_type: account.type || "express",
+        country: mapped.country,
+        default_currency: mapped.defaultCurrency,
+        onboarding_status: mapped.onboardingStatus,
+        charges_enabled: mapped.chargesEnabled,
+        payouts_enabled: mapped.payoutsEnabled,
+        details_submitted: mapped.detailsSubmitted,
+        requirements_currently_due: mapped.requirementsCurrentlyDue,
+        requirements_eventually_due: mapped.requirementsEventuallyDue,
+        disabled_reason: mapped.disabledReason,
+        payout_schedule_interval: mapped.payoutScheduleInterval,
+        last_synced_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "caregiver_id" }
+    );
+
+  if (upsertErr) {
+    console.error("[syncCaregiverStripeAccountRecord] upsert error:", upsertErr);
+  }
+
+  await supabase
+    .from("caregiver_profiles")
+    .update({
+      stripe_account_id: account.id,
+      payouts_enabled: mapped.payoutsEnabled,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", caregiverId);
+
+  if (mapped.onboardingStatus === "restricted" || mapped.onboardingStatus === "disabled") {
+    await notifyAdminsFinancialAlert(
+      "Caregiver Stripe Account Restricted",
+      `Caregiver ${caregiverId} Stripe account (${account.id}) is ${mapped.onboardingStatus}. Reason: ${
+        mapped.disabledReason || "Verification required"
+      }.`
+    );
+  }
+
+  return mapped;
+}
+
+/**
+ * Records a confirmed booking payment in caregiver_earnings and append-only ledger.
+ * Uses Stripe BalanceTransaction for exact processing fee in USD cents.
+ */
+export async function recordBookingPaymentSucceeded({
+  bookingId,
+  paymentIntentId,
+  chargeId,
+}: {
+  bookingId: string;
+  paymentIntentId: string;
+  chargeId?: string | null;
+}) {
+  const supabase = createServerSupabaseClient();
+  const { data: booking, error: bookingErr } = await supabase
+    .from("bookings")
+    .select("id, user_id, caregiver_id, total_amount, status, payment_status, payment_intent_id")
+    .eq("id", bookingId)
+    .single();
+
+  if (bookingErr || !booking) {
+    throw new Error(`Booking ${bookingId} not found for payment ledger recording.`);
+  }
+
+  const pi = await stripe.paymentIntents.retrieve(paymentIntentId, {
+    expand: ["latest_charge.balance_transaction"],
+  });
+
+  if (pi.status !== "succeeded") {
+    throw new Error(`PaymentIntent ${paymentIntentId} is in status '${pi.status}', not 'succeeded'.`);
+  }
+
+  const latestCharge =
+    pi.latest_charge && typeof pi.latest_charge !== "string" ? pi.latest_charge : null;
+  const resolvedChargeId = chargeId || latestCharge?.id || (typeof pi.latest_charge === "string" ? pi.latest_charge : null);
+
+  let balanceTxn: Stripe.BalanceTransaction | null = null;
+  if (latestCharge?.balance_transaction && typeof latestCharge.balance_transaction !== "string") {
+    balanceTxn = latestCharge.balance_transaction;
+  } else if (resolvedChargeId) {
+    const ch = await stripe.charges.retrieve(resolvedChargeId, {
+      expand: ["balance_transaction"],
+    });
+    if (ch.balance_transaction && typeof ch.balance_transaction !== "string") {
+      balanceTxn = ch.balance_transaction;
+    }
+  }
+
+  const grossAmountCents = pi.amount_received || pi.amount || Math.round(Number(booking.total_amount || 0) * 100);
+  const stripeFeeCents = balanceTxn?.fee ?? 0;
+  const balanceTxnId = balanceTxn?.id ?? null;
+  const receiptUrl = latestCharge?.receipt_url ?? null;
+
+  const policy = await getWalletPolicy();
+  const split = calculateBookingSplitCents(
+    grossAmountCents,
+    stripeFeeCents,
+    policy.stripe_fee_policy,
+    policy.platform_fee_bps
+  );
+
+  // Upsert caregiver_earnings idempotently on booking_id
+  const { data: earning, error: earningErr } = await supabase
+    .from("caregiver_earnings")
+    .upsert(
+      {
+        booking_id: booking.id,
+        caregiver_id: booking.caregiver_id,
+        currency: SETTLEMENT_CURRENCY,
+        gross_amount_cents: split.grossAmountCents,
+        platform_fee_cents: split.platformFeeCents,
+        stripe_fee_cents: split.stripeFeeCents,
+        fee_bearer: split.feeBearer,
+        net_amount_cents: split.caregiverNetCents,
+        status: "pending",
+        payment_intent_id: paymentIntentId,
+        charge_id: resolvedChargeId,
+        balance_transaction_id: balanceTxnId,
+        receipt_url: receiptUrl,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "booking_id" }
+    )
+    .select("*")
+    .single();
+
+  if (earningErr) {
+    throw new Error(`Failed to upsert caregiver_earnings: ${earningErr.message}`);
+  }
+
+  // Append-only ledger entries (deduplicated by unique index on stripe_reference_id + type)
+  const ledgerRows = [
+    {
+      caregiver_id: booking.caregiver_id,
+      booking_id: booking.id,
+      earning_id: earning.id,
+      type: "earning",
+      direction: "credit",
+      amount_cents: split.grossAmountCents,
+      currency: SETTLEMENT_CURRENCY,
+      status: "completed",
+      stripe_reference_id: paymentIntentId,
+      description: `Booking payment received for #${booking.id.slice(0, 8)}`,
+    },
+    {
+      caregiver_id: booking.caregiver_id,
+      booking_id: booking.id,
+      earning_id: earning.id,
+      type: "platform_fee",
+      direction: "debit",
+      amount_cents: split.platformFeeCents,
+      currency: SETTLEMENT_CURRENCY,
+      status: "completed",
+      stripe_reference_id: paymentIntentId,
+      description: `DomiCare 12% platform commission for #${booking.id.slice(0, 8)}`,
+    },
+  ];
+
+  if (split.feeBearer === "caregiver" && split.stripeFeeCents > 0) {
+    ledgerRows.push({
+      caregiver_id: booking.caregiver_id,
+      booking_id: booking.id,
+      earning_id: earning.id,
+      type: "stripe_fee",
+      direction: "debit",
+      amount_cents: split.stripeFeeCents,
+      currency: SETTLEMENT_CURRENCY,
+      status: "completed",
+      stripe_reference_id: balanceTxnId || paymentIntentId,
+      description: `Stripe processing fee for #${booking.id.slice(0, 8)}`,
+    });
+  }
+
+  for (const row of ledgerRows) {
+    await supabase.from("caregiver_wallet_transactions").insert(row);
+  }
+
+  // Update bookings summary columns (keep backward compatibility)
+  const bookingUpdate: Record<string, any> = {
+    payment_intent_id: paymentIntentId,
+    total_amount: Number((split.grossAmountCents / 100).toFixed(2)),
+    platform_fee: Number((split.platformFeeCents / 100).toFixed(2)),
+    stripe_fee: Number((split.stripeFeeCents / 100).toFixed(2)),
+    caregiver_payout: Number((split.caregiverNetCents / 100).toFixed(2)),
+    currency: "USD",
+    updated_at: new Date().toISOString(),
+  };
+
+  if (booking.payment_status !== "transferred") {
+    bookingUpdate.payment_status = "paid";
+  }
+  if (booking.status === "awaiting_payment" || booking.status === "pending") {
+    bookingUpdate.status = "accepted";
+  }
+
+  await supabase.from("bookings").update(bookingUpdate).eq("id", booking.id);
+
+  return { earning, split };
+}
+
+/**
+ * Executes automatic Stripe Transfer after Family approves job completion.
+ * Enforces connected account payout eligibility and prevents duplicate transfers.
+ */
+export async function executeCaregiverTransferForBooking(bookingId: string) {
+  const supabase = createServerSupabaseClient();
+
+  const { data: booking, error: bErr } = await supabase
+    .from("bookings")
+    .select("id, caregiver_id, payment_intent_id, payment_status, transfer_id, total_amount, caregiver_payout")
+    .eq("id", bookingId)
+    .single();
+
+  if (bErr || !booking) {
+    throw new Error(`Booking ${bookingId} not found.`);
+  }
+
+  if (booking.payment_status === "transferred" && booking.transfer_id) {
+    return { alreadyTransferred: true, transferId: booking.transfer_id };
+  }
+
+  // Check for existing transfer record in DB
+  const { data: existingTransfer } = await supabase
+    .from("stripe_transfers")
+    .select("*")
+    .eq("booking_id", bookingId)
+    .in("status", ["pending", "created"])
+    .maybeSingle();
+
+  if (existingTransfer) {
+    return { alreadyTransferred: true, transferId: existingTransfer.stripe_transfer_id };
+  }
+
+  // Check caregiver Stripe Connect eligibility
+  const { data: connectAccount } = await supabase
+    .from("caregiver_stripe_accounts")
+    .select("stripe_account_id, payouts_enabled, onboarding_status")
+    .eq("caregiver_id", booking.caregiver_id)
+    .maybeSingle();
+
+  const { data: earning } = await supabase
+    .from("caregiver_earnings")
+    .select("*")
+    .eq("booking_id", bookingId)
+    .maybeSingle();
+
+  const netAmountCents =
+    earning?.net_amount_cents ?? Math.round(Number(booking.caregiver_payout || 0) * 100);
+
+  if (!connectAccount?.stripe_account_id || !connectAccount.payouts_enabled) {
+    if (earning) {
+      await supabase
+        .from("caregiver_earnings")
+        .update({ status: "eligible", updated_at: new Date().toISOString() })
+        .eq("id", earning.id);
+    }
+    await supabase
+      .from("bookings")
+      .update({ payment_status: "payout_pending", updated_at: new Date().toISOString() })
+      .eq("id", bookingId);
+
+    return {
+      deferred: true,
+      reason: connectAccount?.stripe_account_id
+        ? "Caregiver Stripe account verification/payouts not yet enabled."
+        : "Caregiver has not connected a Stripe bank account yet.",
+    };
+  }
+
+  try {
+    const transfer = await transferPayoutToCaregiver({
+      caregiverStripeAccountId: connectAccount.stripe_account_id,
+      paymentIntentId: booking.payment_intent_id,
+      payoutAmountCents: netAmountCents,
+      bookingId,
+      idempotencyKey: `transfer_booking_${bookingId}`,
+    });
+
+    const { data: transferRow } = await supabase
+      .from("stripe_transfers")
+      .upsert(
+        {
+          booking_id: bookingId,
+          caregiver_id: booking.caregiver_id,
+          stripe_transfer_id: transfer.id,
+          source_charge_id: typeof transfer.source_transaction === "string" ? transfer.source_transaction : null,
+          transfer_group: bookingId,
+          amount_cents: transfer.amount,
+          currency: transfer.currency,
+          status: "created",
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "stripe_transfer_id" }
+      )
+      .select("*")
+      .single();
+
+    if (earning) {
+      await supabase
+        .from("caregiver_earnings")
+        .update({
+          status: "transferred",
+          transfer_id: transfer.id,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", earning.id);
+    }
+
+    await supabase.from("caregiver_wallet_transactions").insert({
+      caregiver_id: booking.caregiver_id,
+      booking_id: bookingId,
+      earning_id: earning?.id || null,
+      transfer_id: transferRow?.id || null,
+      type: "transfer",
+      direction: "credit",
+      amount_cents: netAmountCents > 0 ? netAmountCents : transfer.amount,
+      currency: SETTLEMENT_CURRENCY,
+      status: "completed",
+      stripe_reference_id: transfer.id,
+      description: `Earnings transferred to Stripe Connect for #${bookingId.slice(0, 8)}`,
+      metadata: {
+        settled_amount_cents: transfer.amount,
+        settled_currency: transfer.currency,
+      },
+    });
+
+    await supabase
+      .from("bookings")
+      .update({
+        payment_status: "transferred",
+        transfer_id: transfer.id,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", bookingId);
+
+    return { alreadyTransferred: false, transferId: transfer.id, amountCents: transfer.amount };
+  } catch (err: any) {
+    console.error("[executeCaregiverTransferForBooking] Transfer failed:", err?.message || err);
+    if (earning) {
+      await supabase
+        .from("caregiver_earnings")
+        .update({ status: "eligible", updated_at: new Date().toISOString() })
+        .eq("id", earning.id);
+    }
+    await supabase
+      .from("bookings")
+      .update({ payment_status: "payout_pending", updated_at: new Date().toISOString() })
+      .eq("id", bookingId);
+
+    await notifyAdminsFinancialAlert(
+      "Caregiver Transfer Failed",
+      `Automatic transfer for booking ${bookingId} failed: ${err?.message || "Unknown Stripe error"}`
+    );
+
+    return { deferred: true, reason: err?.message || "Transfer failed" };
+  }
+}
+
+/**
+ * Triggers a manual payout or retries an eligible failed payout from the Caregiver's Express account.
+ */
+export async function requestOrRetryCaregiverPayout({
+  caregiverId,
+  retryPayoutRowId,
+}: {
+  caregiverId: string;
+  retryPayoutRowId?: string;
+}) {
+  const supabase = createServerSupabaseClient();
+  const policy = await getWalletPolicy();
+
+  const { data: connectAcc } = await supabase
+    .from("caregiver_stripe_accounts")
+    .select("*")
+    .eq("caregiver_id", caregiverId)
+    .maybeSingle();
+
+  if (!connectAcc?.stripe_account_id) {
+    throw new Error("Please connect your bank account via Stripe before requesting a payout.");
+  }
+
+  // Refresh live account status
+  const liveAccount = await stripe.accounts.retrieve(connectAcc.stripe_account_id);
+  const synced = await syncCaregiverStripeAccountRecord(caregiverId, liveAccount);
+
+  if (!synced.payoutsEnabled) {
+    throw new Error(
+      "Your Stripe account requires additional verification or bank updates before payouts can continue."
+    );
+  }
+
+  let requestedAmountCents = 0;
+  let retryOfPayoutId: string | null = null;
+
+  if (retryPayoutRowId) {
+    const { data: prevPayout, error: prevErr } = await supabase
+      .from("stripe_payouts")
+      .select("*")
+      .eq("id", retryPayoutRowId)
+      .eq("caregiver_id", caregiverId)
+      .single();
+
+    if (prevErr || !prevPayout) {
+      throw new Error("Payout record not found.");
+    }
+
+    // Verify directly with Stripe that the previous payout did not actually succeed
+    const livePrev = await stripe.payouts.retrieve(
+      prevPayout.stripe_payout_id,
+      {},
+      { stripeAccount: connectAcc.stripe_account_id }
+    );
+    if (livePrev.status === "paid" || livePrev.status === "in_transit" || livePrev.status === "pending") {
+      throw new Error(`Previous payout is currently '${livePrev.status}' and cannot be retried.`);
+    }
+
+    const mapped = mapStripePayoutFailure(livePrev.failure_code, livePrev.failure_message);
+    if (!mapped.isRetryable && mapped.requiresBankUpdate) {
+      throw new Error(mapped.friendlyMessage);
+    }
+
+    requestedAmountCents = prevPayout.amount_cents;
+    retryOfPayoutId = prevPayout.id;
+  }
+
+  // Check connected account available balance (prefer USD, fallback to account's primary currency e.g. EUR)
+  const balance = await stripe.balance.retrieve(
+    {},
+    { stripeAccount: connectAcc.stripe_account_id }
+  );
+  const usdEntry = balance.available.find((b) => b.currency.toLowerCase() === "usd");
+  const primaryEntry =
+    usdEntry && usdEntry.amount > 0
+      ? usdEntry
+      : balance.available.find((b) => b.amount > 0) || usdEntry || balance.available[0];
+  const payoutCurrency = (primaryEntry?.currency || SETTLEMENT_CURRENCY).toLowerCase();
+  const availableAmountCents = primaryEntry?.amount ?? 0;
+
+  if (retryPayoutRowId) {
+    if (availableAmountCents < requestedAmountCents) {
+      throw new Error(
+        "Your payout is waiting because sufficient funds are not currently available in your connected balance."
+      );
+    }
+  } else {
+    requestedAmountCents = availableAmountCents;
+  }
+
+  if (requestedAmountCents < policy.minimum_payout_cents) {
+    throw new Error(
+      `Minimum payout amount is $${(policy.minimum_payout_cents / 100).toFixed(
+        2
+      )}. Current available balance on Stripe: $${(availableAmountCents / 100).toFixed(2)}.`
+    );
+  }
+
+  const idempotencyKey = retryOfPayoutId
+    ? `retry_payout_${retryOfPayoutId}`
+    : `manual_payout_${caregiverId}_${Math.floor(Date.now() / 15000)}`;
+
+  const payout = await stripe.payouts.create(
+    {
+      amount: requestedAmountCents,
+      currency: payoutCurrency,
+      description: `DomiCare Caregiver Bank Payout`,
+    },
+    {
+      stripeAccount: connectAcc.stripe_account_id,
+      idempotencyKey,
+    }
+  );
+
+  const { data: payoutRow } = await supabase
+    .from("stripe_payouts")
+    .upsert(
+      {
+        caregiver_id: caregiverId,
+        stripe_account_id: connectAcc.stripe_account_id,
+        stripe_payout_id: payout.id,
+        amount_cents: payout.amount,
+        currency: payout.currency,
+        status: payout.status as any,
+        method: payout.method || "standard",
+        arrival_date: payout.arrival_date
+          ? new Date(payout.arrival_date * 1000).toISOString()
+          : null,
+        retry_of_payout_id: retryOfPayoutId,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "stripe_payout_id" }
+    )
+    .select("*")
+    .single();
+
+  await supabase.from("caregiver_wallet_transactions").insert({
+    caregiver_id: caregiverId,
+    payout_id: payoutRow?.id || null,
+    type: "payout",
+    direction: "debit",
+    amount_cents: payout.amount,
+    currency: SETTLEMENT_CURRENCY,
+    status: payout.status === "paid" ? "completed" : "processing",
+    stripe_reference_id: payout.id,
+    description: `Bank payout initiated ($${(payout.amount / 100).toFixed(2)} USD)`,
+  });
+
+  return payoutRow;
+}
+
+/**
+ * Releases any family-approved ('completed' + unpaid/payout_pending) earnings once the caregiver's Stripe account is payout-enabled.
+ */
+export async function releaseEligibleCaregiverTransfers(caregiverId: string) {
+  const supabase = createServerSupabaseClient();
+  const { data: pendingBookings } = await supabase
+    .from("bookings")
+    .select("id")
+    .eq("caregiver_id", caregiverId)
+    .eq("status", "completed")
+    .in("payment_status", ["paid", "payout_pending"])
+    .is("transfer_id", null);
+
+  if (!pendingBookings || pendingBookings.length === 0) return;
+
+  for (const row of pendingBookings) {
+    await executeCaregiverTransferForBooking(row.id);
+  }
+}
+
+/**
+ * Syncs payout status changes from webhooks (payout.created / updated / paid / failed).
+ */
+export async function upsertPayoutFromWebhook(
+  stripeAccountId: string,
+  payout: Stripe.Payout
+) {
+  const supabase = createServerSupabaseClient();
+  const { data: connectAcc } = await supabase
+    .from("caregiver_stripe_accounts")
+    .select("caregiver_id")
+    .eq("stripe_account_id", stripeAccountId)
+    .maybeSingle();
+
+  if (!connectAcc?.caregiver_id) return;
+  const caregiverId = connectAcc.caregiver_id;
+
+  const isFailed = payout.status === "failed" || payout.status === "canceled";
+  const mappedFailure = isFailed
+    ? mapStripePayoutFailure(payout.failure_code, payout.failure_message)
+    : null;
+
+  const { data: payoutRow } = await supabase
+    .from("stripe_payouts")
+    .upsert(
+      {
+        caregiver_id: caregiverId,
+        stripe_account_id: stripeAccountId,
+        stripe_payout_id: payout.id,
+        amount_cents: payout.amount,
+        currency: payout.currency,
+        status: payout.status as any,
+        method: payout.method || "standard",
+        arrival_date: payout.arrival_date
+          ? new Date(payout.arrival_date * 1000).toISOString()
+          : null,
+        failure_code: payout.failure_code || null,
+        failure_message: payout.failure_message || null,
+        friendly_failure_message: mappedFailure?.friendlyMessage || null,
+        is_retryable: mappedFailure?.isRetryable || false,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "stripe_payout_id" }
+    )
+    .select("*")
+    .single();
+
+  if (payout.status === "paid") {
+    await supabase
+      .from("caregiver_wallet_transactions")
+      .update({ status: "completed" })
+      .eq("stripe_reference_id", payout.id)
+      .eq("type", "payout");
+  } else if (isFailed) {
+    await supabase
+      .from("caregiver_wallet_transactions")
+      .update({
+        status: "failed",
+        failure_code: payout.failure_code || null,
+        failure_message: mappedFailure?.friendlyMessage || null,
+      })
+      .eq("stripe_reference_id", payout.id)
+      .eq("type", "payout");
+
+    await supabase.from("caregiver_wallet_transactions").insert({
+      caregiver_id: caregiverId,
+      payout_id: payoutRow?.id || null,
+      type: "payout_failure_reversal",
+      direction: "credit",
+      amount_cents: payout.amount,
+      currency: SETTLEMENT_CURRENCY,
+      status: "completed",
+      stripe_reference_id: `${payout.id}_failed_rev`,
+      failure_code: payout.failure_code || null,
+      failure_message: mappedFailure?.friendlyMessage || null,
+      description: `Payout failed (${payout.failure_code || "bank_error"}): funds returned to wallet balance`,
+    });
+
+    await supabase.from("notifications").insert({
+      user_id: caregiverId,
+      title: "Bank Payout Failed",
+      message: mappedFailure?.friendlyMessage || "Your bank payout could not be completed.",
+      type: "financial_alert",
+      is_read: false,
+    });
+
+    await notifyAdminsFinancialAlert(
+      "Caregiver Payout Failed",
+      `Payout ${payout.id} ($${(payout.amount / 100).toFixed(2)}) for caregiver ${caregiverId} failed: ${
+        payout.failure_code || payout.failure_message || "unknown"
+      }`
+    );
+  }
+}

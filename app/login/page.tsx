@@ -28,6 +28,8 @@ function LoginForm() {
       setBannerNotice('Your email has been successfully confirmed! You can now log in.');
     } else if (searchParams.get('reset') === 'success') {
       setBannerNotice('Password reset successful. Please log in with your new password.');
+    } else if (searchParams.get('error')) {
+      setError(searchParams.get('error') || 'Authentication failed.');
     }
   }, [searchParams]);
 

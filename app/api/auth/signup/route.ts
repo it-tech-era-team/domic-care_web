@@ -63,8 +63,8 @@ export async function POST(req: NextRequest) {
           hourly_rate: 25.00,
           gender: "Other",
           date_of_birth: "1990-01-01",
-          address: "Main Street",
-          city: "Sofia",
+          address: "",
+          city: "",
           approval_status: "pending",
           updated_at: new Date().toISOString(),
         }, { onConflict: "id" });
@@ -74,13 +74,17 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Trigger branded DomicCare Welcome Email via Nodemailer (non-blocking)
-    sendWelcomeEmail({
-      to: email,
-      fullName,
-      roleTitle: role === "caregiver" ? "Caregiver" : "Family Member",
-      loginUrl: `${origin}/login`,
-    }).catch((emailErr) => console.error("[Signup] Welcome email send error:", emailErr));
+    // Trigger branded DomicCare Welcome Email via Nodemailer (awaited safely for serverless hosts)
+    try {
+      await sendWelcomeEmail({
+        to: email,
+        fullName,
+        roleTitle: role === "caregiver" ? "Caregiver" : "Family Member",
+        loginUrl: `${origin}/login`,
+      });
+    } catch (emailErr) {
+      console.error("[Signup] Welcome email send error:", emailErr);
+    }
 
     return apiSuccess({
       user: {

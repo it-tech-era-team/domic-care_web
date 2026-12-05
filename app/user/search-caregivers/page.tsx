@@ -8,7 +8,7 @@ import GoogleMap from '@/components/GoogleMap';
 import StripePaymentModal from '@/components/StripePaymentModal';
 import {
   Search, Filter, SlidersHorizontal, MapPin,
-  Star, Briefcase, DollarSign, Calendar, Eye,
+  Star, Briefcase, Calendar, Eye,
   Clock, CreditCard, CheckCircle2
 } from 'lucide-react';
 
@@ -280,54 +280,58 @@ export default function SearchCaregivers() {
             <div className="space-y-4">
               {filteredCaregivers.map((cg) => {
                 const isSelected = selectedCaregiverId === cg.id;
-                const matchingBookings = (bookings || []).filter((b) => b.caregiverId === cg.id);
-                const userBooking = matchingBookings.sort(
-                  (a, b) => new Date(b.createdAt || b.startDate).getTime() - new Date(a.createdAt || a.startDate).getTime()
-                )[0];
-
-                const isPending = userBooking?.status === 'pending';
-                const isAwaitingPayment =
-                  userBooking &&
-                  (userBooking.status === 'awaiting_payment' || userBooking.status === 'accepted') &&
-                  userBooking.paymentStatus !== 'paid';
-                const isPaid =
-                  userBooking &&
-                  (userBooking.paymentStatus === 'paid' ||
-                    ['confirmed', 'in_progress', 'active'].includes(userBooking.status));
-                const isReRequestable =
-                  !userBooking || ['completed', 'rejected', 'cancelled'].includes(userBooking.status);
+                const initials = (cg.fullName || 'CG')
+                  .split(' ')
+                  .map((p) => p[0])
+                  .join('')
+                  .slice(0, 2)
+                  .toUpperCase();
 
                 return (
                   <div
                     key={cg.id}
                     onMouseEnter={() => setSelectedCaregiverId(cg.id)}
                     className={`
-                      bg-white rounded-3xl border p-5 flex flex-col sm:flex-row sm:items-start gap-4 shadow-xs hover:shadow-md transition-all text-slate-900
-                      ${isSelected ? 'border-blue-600 ring-2 ring-blue-500/20 scale-[1.005]' : 'border-slate-200'}
+                      bg-white rounded-3xl border p-5 sm:p-6 flex flex-col sm:flex-row sm:items-start gap-4 shadow-xs hover:shadow-lg hover:shadow-blue-500/5 transition-all text-slate-900
+                      ${isSelected ? 'border-blue-600 ring-2 ring-blue-500/20 scale-[1.005]' : 'border-slate-200/90 hover:border-blue-300'}
                     `}
                   >
-                    {/* Avatar */}
-                    <img
-                      src={cg.avatarUrl}
-                      alt={cg.fullName}
-                      className="h-16 w-16 rounded-2xl object-cover shrink-0 border border-slate-200 bg-slate-100 mx-auto sm:mx-0 shadow-xs"
-                    />
+                    {/* Avatar with clean initials fallback */}
+                    {cg.avatarUrl ? (
+                      <img
+                        src={cg.avatarUrl}
+                        alt={cg.fullName}
+                        className="h-16 w-16 rounded-2xl object-cover shrink-0 border-2 border-slate-100 bg-slate-100 mx-auto sm:mx-0 shadow-xs"
+                      />
+                    ) : (
+                      <div className="h-16 w-16 rounded-2xl shrink-0 border-2 border-blue-100 bg-gradient-to-br from-blue-600 to-indigo-600 text-white font-black text-lg flex items-center justify-center mx-auto sm:mx-0 shadow-xs">
+                        {initials}
+                      </div>
+                    )}
 
                     {/* Content Details */}
-                    <div className="flex-1 space-y-2.5 text-center sm:text-left">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
+                    <div className="flex-1 space-y-3 text-center sm:text-left">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                         <div>
-                          <span className="block font-heading font-black text-base text-slate-900 leading-none">
-                            {cg.fullName}
-                          </span>
-                          <span className="inline-flex items-center gap-1.5 text-xs text-slate-600 font-semibold mt-1">
-                            <MapPin className="h-3.5 w-3.5 text-blue-600" />
-                            <span>{cg.address}, {cg.city} • <strong className="text-blue-600 font-bold">{cg.distance}km away</strong></span>
+                          <div className="flex items-center justify-center sm:justify-start gap-2">
+                            <span className="font-heading font-black text-base text-slate-900 leading-none">
+                              {cg.fullName}
+                            </span>
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                              <CheckCircle2 className="h-3 w-3" /> Verified
+                            </span>
+                          </div>
+                          <span className="inline-flex items-center gap-1.5 text-xs text-slate-600 font-semibold mt-1.5">
+                            <MapPin className="h-3.5 w-3.5 text-blue-600 shrink-0" />
+                            <span>
+                              {[cg.address, cg.city].filter(Boolean).join(', ') || 'Location available'}
+                              {cg.distance ? <> • <strong className="text-blue-600 font-bold">{cg.distance}km away</strong></> : null}
+                            </span>
                           </span>
                         </div>
-                        <div className="flex items-center gap-1 justify-center sm:justify-start bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-full self-center">
+                        <div className="flex items-center gap-1.5 justify-center sm:justify-start bg-amber-50 border border-amber-200 px-3 py-1 rounded-full self-center shadow-2xs">
                           <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
-                          <span className="text-xs font-bold text-amber-700">{cg.rating ? Number(cg.rating).toFixed(1) : '0.0'}</span>
+                          <span className="text-xs font-black text-amber-800">{cg.rating ? Number(cg.rating).toFixed(1) : 'New'}</span>
                         </div>
                       </div>
 
@@ -335,61 +339,26 @@ export default function SearchCaregivers() {
                         {cg.bio}
                       </p>
 
-                      {/* Badges & Price */}
-                      <div className="flex flex-wrap items-center justify-center sm:justify-between gap-3 pt-2">
+                      {/* Badges & Hourly Rate */}
+                      <div className="flex flex-wrap items-center justify-center sm:justify-between gap-3 pt-2 border-t border-slate-100">
                         <div className="flex flex-wrap gap-1.5">
                           {cg.services.map((s) => (
-                            <span key={s} className="rounded-lg bg-blue-50 border border-blue-200 px-2 py-0.5 text-[10px] font-bold text-blue-700">
+                            <span key={s} className="rounded-lg bg-blue-50 border border-blue-200/80 px-2.5 py-0.5 text-[10px] font-bold text-blue-700">
                               {s}
                             </span>
                           ))}
                         </div>
                         
-                        <div className="flex items-center gap-3 shrink-0">
-                          <div className="text-right">
+                        <div className="flex items-center gap-3.5 shrink-0">
+                          <div className="text-right bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-1.5">
                             <span className="block text-[9px] font-extrabold text-slate-400 uppercase leading-none">Hourly Rate</span>
                             <span className="text-sm font-black text-slate-900">${cg.hourlyRate}<span className="text-[10px] text-slate-500 font-semibold">/hr</span></span>
                           </div>
-                          
-                          {/* Lifecycle Status Badges & Action Buttons */}
-                          {isPending && (
-                            <span
-                              className="rounded-xl bg-amber-50 border border-amber-200 px-2.5 py-1.5 text-[11px] font-bold text-amber-700 flex items-center gap-1 shadow-xs"
-                              title="Care request is awaiting caregiver approval"
-                            >
-                              <Clock className="h-3 w-3 text-amber-500 animate-pulse" />
-                              <span>Requested</span>
-                            </span>
-                          )}
-
-                          {isAwaitingPayment && (
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setPayBooking(userBooking);
-                              }}
-                              className="rounded-xl bg-amber-500 hover:bg-amber-600 px-3 py-1.5 text-xs font-bold text-white flex items-center gap-1 shadow-xs cursor-pointer active:scale-95 transition-all"
-                              title="Pay for previous accepted booking"
-                            >
-                              <CreditCard className="h-3.5 w-3.5 text-white" />
-                              <span>Pay Now</span>
-                            </button>
-                          )}
-
-                          {isPaid && (
-                            <span
-                              className="rounded-xl bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 text-[11px] font-extrabold text-emerald-800 flex items-center gap-1 shadow-xs"
-                              title="Has active paid booking"
-                            >
-                              <CheckCircle2 className="h-3 w-3 text-emerald-600" />
-                              <span>Paid</span>
-                            </span>
-                          )}
 
                           {/* Always allow requesting new care appointment */}
                           <Link
                             href={`/user/caregiver/${cg.id}`}
-                            className="rounded-xl nav-pill-active px-3.5 py-2 text-white transition-all flex items-center justify-center gap-1.5 text-xs font-bold shadow-xs cursor-pointer hover:shadow-md"
+                            className="rounded-xl nav-pill-active px-4 py-2.5 text-white transition-all flex items-center justify-center gap-1.5 text-xs font-extrabold shadow-md shadow-blue-500/20 cursor-pointer hover:shadow-lg active:scale-95"
                             title="Book Caregiver"
                           >
                             <span>Request Care</span>

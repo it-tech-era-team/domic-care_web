@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { verifyRequestSession } from "@/lib/supabase-auth";
 import { apiSuccess, apiError } from "@/lib/api-response";
+import { sendCaregiverApplicationPendingEmail } from "@/lib/email";
 
 export async function POST(req: NextRequest) {
   try {
@@ -33,12 +34,72 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 3. Idempotency Check (Issue #13): If already pending, do not duplicate notifications
-    if (profile?.approval_status === "pending") {
+    // 3. Check uploaded documents (CNIC / Identity Card is required for initial verification)
+    const { data: uploadedDocs } = await supabase
+      .from("caregiver_documents")
+      .select("id, document_type, status")
+      .eq("caregiver_id", user.id);
+
+    const hasCnic = (uploadedDocs || []).some((d: any) =>
+      (d.document_type || "").toLowerCase().includes("cnic") ||
+      (d.document_type || "").toLowerCase().includes("identity")
+    );
+
+    if (!hasCnic) {
+      return apiError(
+        "CNIC_REQUIRED",
+        "CNIC / Identity Card document is required before submitting for verification.",
+        400
+      );
+    }
+
+    // 4. If already approved, preserve approval_status = "approved" while logging new optional document submissions
+    if (profile?.approval_status === "approved") {
+      const hasPendingDocs = (uploadedDocs || []).some((d: any) => d.status === "pending");
+      if (hasPendingDocs) {
+        await supabase.from("notifications").insert({
+          user_id: user.id,
+          title: "Additional Documents Submitted",
+          message: "Your additional verification credentials have been submitted for admin review. Your profile remains active.",
+          type: "approval_update",
+          is_read: false,
+        });
+        if (user.email) {
+          try {
+            await sendCaregiverApplicationPendingEmail({
+              to: user.email,
+              fullName: user.fullName || "Caregiver",
+            });
+          } catch (emailErr) {
+            console.error("[POST /api/caregivers/application] Additional docs email error:", emailErr);
+          }
+        }
+      }
+
       return apiSuccess({
-        status: "pending",
-        message: "Your application is currently under review by our administration team.",
+        status: "approved",
+        message: hasPendingDocs
+          ? "Additional credentials submitted for review while your approved profile stays live."
+          : "Your caregiver application is already approved.",
       });
+    }
+
+    if (profile?.approval_status === "pending") {
+      const { data: existingSubmissionNotif } = await supabase
+        .from("notifications")
+        .select("id")
+        .eq("user_id", user.id)
+        .eq("type", "approval_update")
+        .eq("title", "Application Submitted")
+        .limit(1)
+        .maybeSingle();
+
+      if (existingSubmissionNotif) {
+        return apiSuccess({
+          status: "pending",
+          message: "Your application is currently under review by our administration team.",
+        });
+      }
     }
 
     // 4. Update status to pending
@@ -54,7 +115,7 @@ export async function POST(req: NextRequest) {
       return apiError("UPDATE_FAILED", "Failed to submit application.", 500, updateError);
     }
 
-    // 5. Create exactly one notification for the caregiver
+    // 5. Create notification for the caregiver
     await supabase.from("notifications").insert({
       user_id: user.id,
       title: "Application Submitted",
@@ -62,6 +123,18 @@ export async function POST(req: NextRequest) {
       type: "approval_update",
       is_read: false,
     });
+
+    // 6. Send pending application review confirmation email to the provider
+    if (user.email) {
+      try {
+        await sendCaregiverApplicationPendingEmail({
+          to: user.email,
+          fullName: user.fullName || "Caregiver",
+        });
+      } catch (emailErr) {
+        console.error("[POST /api/caregivers/application] Pending email error:", emailErr);
+      }
+    }
 
     return apiSuccess({
       status: "pending",

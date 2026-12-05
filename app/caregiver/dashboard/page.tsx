@@ -1,9 +1,11 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCareConnect, Booking } from '@/context/useCareConnect';
+import { formatCurrency } from '@/lib/currency';
 import {
   Calendar,
   DollarSign,
@@ -31,6 +33,20 @@ export default function CaregiverDashboard() {
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
   const [actionType, setActionType] = useState<'accept' | 'reject' | 'complete' | null>(null);
   const [dismissedAlertIds, setDismissedAlertIds] = useState<string[]>([]);
+  const [mounted, setMounted] = useState(false);
+  const [walletEarningsUSD, setWalletEarningsUSD] = useState<number | null>(null);
+
+  useEffect(() => {
+    setMounted(true);
+    fetch('/api/caregiver/wallet', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.summary?.total_earnings_cents !== undefined) {
+          setWalletEarningsUSD(Number((data.summary.total_earnings_cents / 100).toFixed(2)));
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const handleAccept = async (bookingId: string) => {
     setActionLoadingId(bookingId);
@@ -79,14 +95,15 @@ export default function CaregiverDashboard() {
   const completedJobs = caregiverBookings.filter((b) => b.status === 'completed');
 
   const estimatedEarnings = useMemo(() => {
+    if (walletEarningsUSD !== null) return walletEarningsUSD;
     const rate = profile?.hourlyRate || 20;
     return completedJobs.reduce((sum, job) => {
       const start = new Date(job.startDate).getTime();
       const end = new Date(job.endDate).getTime();
       const hours = Math.max(1, Math.round((end - start) / (1000 * 60 * 60)));
-      return sum + hours * rate;
+      return sum + Number((hours * rate * 0.88).toFixed(2));
     }, 0);
-  }, [completedJobs, profile]);
+  }, [completedJobs, profile, walletEarningsUSD]);
 
   const formatDate = (isoString: string) => {
     if (!isoString) return '—';
@@ -492,10 +509,10 @@ export default function CaregiverDashboard() {
 
       </div>
 
-      {/* INCOMING BOOKING REQUEST POPUP ALERT MODAL */}
-      {pendingAlertBooking && (
-        <div className="fixed inset-0 z-[99998] flex items-center justify-center bg-slate-900/60 backdrop-blur-md p-3 sm:p-6 overflow-y-auto animate-fade-in">
-          <div className="bg-white rounded-3xl border border-amber-200/80 shadow-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-8 space-y-5 sm:space-y-6 relative text-slate-900 my-auto">
+      {/* INCOMING BOOKING REQUEST POPUP ALERT MODAL (Rendered via Portal over full viewport + sidebar) */}
+      {mounted && pendingAlertBooking && createPortal(
+        <div className="fixed inset-0 z-[99999] flex items-center justify-center bg-slate-900/60 backdrop-blur-md p-3 sm:p-6 overflow-y-auto animate-fade-in">
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-7 space-y-5 relative text-slate-900 my-auto">
             {/* Top Bar Accent */}
             <div className="absolute top-0 left-0 right-0 h-2 bg-gradient-to-r from-amber-500 via-indigo-600 to-blue-600" />
 
@@ -517,20 +534,22 @@ export default function CaregiverDashboard() {
               </button>
             </div>
 
-            <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-4 space-y-3">
+            <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-4 space-y-3.5">
               <div className="flex items-center gap-3">
                 <img
                   src={pendingAlertBooking.userAvatar || `https://api.dicebear.com/7.x/adventurer/svg?seed=${encodeURIComponent(pendingAlertBooking.userFullName || 'Client')}`}
                   alt={pendingAlertBooking.userFullName}
-                  className="h-10 w-10 rounded-xl object-cover border border-slate-200 bg-white shrink-0"
+                  className="h-11 w-11 rounded-xl object-cover border border-slate-200 bg-white shrink-0"
                 />
-                <div>
+                <div className="min-w-0">
                   <span className="font-extrabold text-sm text-slate-900 block">{pendingAlertBooking.userFullName}</span>
-                  <span className="text-xs text-blue-600 font-bold">{pendingAlertBooking.serviceName} Care</span>
+                  <span className="inline-flex rounded-md bg-blue-50 border border-blue-200 px-2 py-0.5 text-[10px] text-blue-700 font-bold mt-0.5">
+                    {pendingAlertBooking.serviceName} Care
+                  </span>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 text-xs font-semibold text-slate-600 pt-1">
+              <div className="grid grid-cols-2 gap-2 text-xs font-semibold text-slate-700 pt-2 border-t border-slate-200/70">
                 <div className="flex items-center gap-1.5">
                   <Calendar size={13} className="text-blue-600 shrink-0" />
                   <span>{formatDate(pendingAlertBooking.startDate)}</span>
@@ -542,11 +561,41 @@ export default function CaregiverDashboard() {
               </div>
 
               {pendingAlertBooking.location && (
-                <div className="flex items-center gap-1.5 text-xs text-slate-700 font-medium pt-1 border-t border-slate-200/60">
-                  <MapPin size={13} className="text-blue-500 shrink-0" />
-                  <span className="truncate">{pendingAlertBooking.location}</span>
+                <div className="flex items-start gap-2 text-xs text-slate-700 font-medium pt-2 border-t border-slate-200/70">
+                  <MapPin size={14} className="text-blue-500 shrink-0 mt-0.5" />
+                  <span className="break-words leading-relaxed">{pendingAlertBooking.location}</span>
                 </div>
               )}
+
+              {pendingAlertBooking.notes && (
+                <div className="bg-white border border-slate-200/80 rounded-xl p-2.5 text-xs text-slate-600 italic">
+                  <span className="font-bold not-italic text-slate-800 block text-[10px] uppercase tracking-wider mb-0.5">Client Notes</span>
+                  &ldquo;{pendingAlertBooking.notes}&rdquo;
+                </div>
+              )}
+
+              {(pendingAlertBooking.totalAmount || pendingAlertBooking.caregiverPayout) ? (
+                <div className="pt-2.5 border-t border-slate-200/70 space-y-1.5 text-xs">
+                  <div className="flex justify-between items-center text-slate-600 font-semibold">
+                    <span>Booking Total</span>
+                    <span className="text-slate-900 font-bold">
+                      {formatCurrency(pendingAlertBooking.totalAmount || 0)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between items-center text-slate-500 font-semibold">
+                    <span>Platform Fee (12%)</span>
+                    <span className="text-rose-600 font-bold">
+                      -{formatCurrency(pendingAlertBooking.platformFee ?? Number(((pendingAlertBooking.totalAmount || 0) * 0.12).toFixed(2)))}
+                    </span>
+                  </div>
+                  <div className="flex justify-between items-center text-sm font-black text-slate-900 pt-1.5 border-t border-slate-200/70">
+                    <span>Your Estimated Payout</span>
+                    <span className="text-emerald-600 text-base font-black">
+                      {formatCurrency(pendingAlertBooking.caregiverPayout ?? Number(((pendingAlertBooking.totalAmount || 0) * 0.88).toFixed(2)))} USD
+                    </span>
+                  </div>
+                </div>
+              ) : null}
             </div>
 
             <div className="flex flex-col sm:flex-row gap-3 pt-1">
@@ -584,7 +633,8 @@ export default function CaregiverDashboard() {
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

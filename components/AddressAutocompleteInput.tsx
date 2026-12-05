@@ -9,6 +9,9 @@ export interface AddressSuggestion {
   displayName: string;
   city?: string;
   street?: string;
+  houseNumber?: string;
+  postalCode?: string;
+  country?: string;
   latitude?: number;
   longitude?: number;
 }
@@ -30,7 +33,7 @@ export default function AddressAutocompleteInput({
   value,
   onChange,
   onSelectSuggestion,
-  placeholder = "e.g. 123 Main St, Pleven, Bulgaria",
+  placeholder = "Search any street, city, or address worldwide...",
   className = "",
   inputClassName = "",
   required = false,

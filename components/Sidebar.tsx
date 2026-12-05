@@ -9,7 +9,7 @@ import {
   MessageSquare, UserCircle, Bell, ShieldCheck,
   ClipboardList, LogOut, Menu, X, Users, Globe,
   BarChart3, Store, FileText, Settings,
-  Mail, HelpCircle
+  Mail, HelpCircle, Wallet, CreditCard
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -53,6 +53,7 @@ export default function Sidebar({ role }: SidebarProps) {
       { label: 'Dashboard', href: '/user/dashboard', icon: LayoutDashboard },
       { label: 'Find Caregivers', href: '/user/search-caregivers', icon: Search },
       { label: 'Bookings', href: '/user/bookings', icon: CalendarDays },
+      { label: 'Payments', href: '/user/payments', icon: CreditCard },
       { label: 'Messages', href: '/user/messages', icon: MessageSquare, badgeCount: true },
       { label: 'Profile Settings', href: '/user/profile', icon: Settings },
     ],
@@ -60,6 +61,7 @@ export default function Sidebar({ role }: SidebarProps) {
       { label: 'Dashboard', href: '/caregiver/dashboard', icon: LayoutDashboard },
       { label: 'Requests', href: '/caregiver/bookings', icon: ClipboardList },
       { label: 'Calendar', href: '/caregiver/calendar', icon: CalendarDays },
+      { label: 'Wallet', href: '/caregiver/wallet', icon: Wallet },
       { label: 'Messages', href: '/caregiver/messages', icon: MessageSquare, badgeCount: true },
       { label: 'Profile Settings', href: '/caregiver/profile', icon: Settings },
     ],
@@ -68,6 +70,7 @@ export default function Sidebar({ role }: SidebarProps) {
       { label: 'Verifications', href: '/admin/verifications', icon: ShieldCheck },
       { label: 'Caregivers', href: '/admin/caregivers', icon: Users },
       { label: 'Users', href: '/admin/users', icon: UserCircle },
+      { label: 'Wallet', href: '/admin/wallet', icon: Wallet },
       { label: 'Profile Settings', href: '/admin/profile', icon: Settings },
     ],
   };

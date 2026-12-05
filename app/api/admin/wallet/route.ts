@@ -1,0 +1,161 @@
+import { NextRequest, NextResponse } from "next/server";
+import { createServerSupabaseClient } from "@/lib/supabase-server";
+import { verifyRequestSession } from "@/lib/supabase-auth";
+import { getWalletPolicy } from "@/lib/wallet-service";
+
+export const dynamic = "force-dynamic";
+
+export async function GET(req: NextRequest) {
+  try {
+    const user = await verifyRequestSession(req);
+    if (!user || user.role !== "admin") {
+      return NextResponse.json({ error: "Forbidden: Admin access required" }, { status: 403 });
+    }
+
+    const { searchParams } = new URL(req.url);
+    const from = searchParams.get("from");
+    const to = searchParams.get("to");
+
+    const supabase = createServerSupabaseClient();
+    const policy = await getWalletPolicy();
+
+    // Fetch all financial datasets
+    const [
+      { data: earnings },
+      { data: transfers },
+      { data: payouts },
+      { data: connectAccounts },
+      { data: caregivers },
+      { data: bookings },
+    ] = await Promise.all([
+      supabase.from("caregiver_earnings").select("*").order("created_at", { ascending: false }),
+      supabase.from("stripe_transfers").select("*").order("created_at", { ascending: false }),
+      supabase.from("stripe_payouts").select("*").order("created_at", { ascending: false }),
+      supabase.from("caregiver_stripe_accounts").select("*"),
+      supabase
+        .from("caregiver_profiles")
+        .select("id, approval_status, profiles ( full_name, email )"),
+      supabase
+        .from("bookings")
+        .select(`
+          id, user_id, caregiver_id, status, payment_status, total_amount, platform_fee, stripe_fee, caregiver_payout, created_at,
+          services ( name ),
+          profiles!bookings_user_id_fkey ( full_name, email ),
+          caregiver_profiles ( profiles ( full_name, email ) )
+        `)
+        .order("created_at", { ascending: false })
+        .limit(200),
+    ]);
+
+    const inRange = (iso: string) => {
+      const d = new Date(iso);
+      if (from && d < new Date(from)) return false;
+      if (to && d > new Date(`${to}T23:59:59`)) return false;
+      return true;
+    };
+
+    const filteredEarnings = (earnings || []).filter((e) => inRange(e.created_at));
+    const filteredTransfers = (transfers || []).filter((t) => inRange(t.created_at));
+    const filteredPayouts = (payouts || []).filter((p) => inRange(p.created_at));
+
+    const activeEarnings = filteredEarnings.filter((e) => e.status !== "refunded" && e.status !== "disputed");
+    const refundedEarnings = filteredEarnings.filter((e) => e.status === "refunded");
+
+    const totalBookingRevenueCents = activeEarnings.reduce((s, e) => s + (e.gross_amount_cents || 0), 0);
+    const totalPlatformCommissionCents = activeEarnings.reduce((s, e) => s + (e.platform_fee_cents || 0), 0);
+    const totalCaregiverEarningsCents = activeEarnings.reduce((s, e) => s + (e.net_amount_cents || 0), 0);
+    const totalStripeFeesCents = activeEarnings.reduce((s, e) => s + (e.stripe_fee_cents || 0), 0);
+    const platformBorneStripeFeesCents = activeEarnings
+      .filter((e) => e.fee_bearer === "platform")
+      .reduce((s, e) => s + (e.stripe_fee_cents || 0), 0);
+
+    const totalTransfersCents = filteredTransfers
+      .filter((t) => t.status === "created")
+      .reduce((s, t) => s + ((t.amount_cents || 0) - (t.reversed_amount_cents || 0)), 0);
+
+    const totalBankPayoutsCents = filteredPayouts
+      .filter((p) => p.status === "paid")
+      .reduce((s, p) => s + (p.amount_cents || 0), 0);
+
+    const pendingPayoutsCents = filteredPayouts
+      .filter((p) => p.status === "pending" || p.status === "in_transit")
+      .reduce((s, p) => s + (p.amount_cents || 0), 0);
+
+    const failedPayoutsCents = filteredPayouts
+      .filter((p) => p.status === "failed" || p.status === "canceled")
+      .reduce((s, p) => s + (p.amount_cents || 0), 0);
+
+    const totalRefundsCents = refundedEarnings.reduce((s, e) => s + (e.gross_amount_cents || 0), 0);
+    const netPlatformRevenueCents = totalPlatformCommissionCents - platformBorneStripeFeesCents;
+
+    // Build Caregiver Wallet Table
+    const connectMap = new Map((connectAccounts || []).map((c) => [c.caregiver_id, c]));
+    const caregiverRows = (caregivers || []).map((cg: any) => {
+      const prof = Array.isArray(cg.profiles) ? cg.profiles[0] : cg.profiles;
+      const conn = connectMap.get(cg.id);
+      const cgEarnings = (earnings || []).filter((e) => e.caregiver_id === cg.id);
+      const cgTransfers = (transfers || []).filter((t) => t.caregiver_id === cg.id && t.status === "created");
+      const cgPayouts = (payouts || []).filter((p) => p.caregiver_id === cg.id);
+
+      const grossRevCents = cgEarnings
+        .filter((e) => e.status !== "refunded")
+        .reduce((s, e) => s + (e.gross_amount_cents || 0), 0);
+      const totalEarnedCents = cgEarnings
+        .filter((e) => e.status !== "refunded" && e.status !== "disputed")
+        .reduce((s, e) => s + (e.net_amount_cents || 0), 0);
+      const pendingCents = cgEarnings
+        .filter((e) => e.status === "pending" || e.status === "eligible")
+        .reduce((s, e) => s + (e.net_amount_cents || 0), 0);
+      const paidOutCents = cgPayouts
+        .filter((p) => p.status === "paid")
+        .reduce((s, p) => s + (p.amount_cents || 0), 0);
+      const inFlightCents = cgPayouts
+        .filter((p) => p.status === "pending" || p.status === "in_transit")
+        .reduce((s, p) => s + (p.amount_cents || 0), 0);
+      const transferredCents = cgTransfers.reduce(
+        (s, t) => s + ((t.amount_cents || 0) - (t.reversed_amount_cents || 0)),
+        0
+      );
+
+      return {
+        caregiverId: cg.id,
+        fullName: prof?.full_name || "Caregiver",
+        email: prof?.email || "",
+        stripeAccountId: conn?.stripe_account_id || null,
+        onboardingStatus: conn?.onboarding_status || "not_started",
+        payoutsEnabled: Boolean(conn?.payouts_enabled),
+        totalJobs: cgEarnings.length,
+        totalRevenueCents: grossRevCents,
+        totalEarningsCents: totalEarnedCents,
+        pendingEarningsCents: pendingCents,
+        totalWithdrawalsCents: paidOutCents,
+        failedPayoutsCount: cgPayouts.filter((p) => p.status === "failed" || p.status === "canceled").length,
+        availableBalanceCents: Math.max(0, transferredCents - paidOutCents - inFlightCents),
+      };
+    });
+
+    return NextResponse.json({
+      currency: "USD",
+      policy,
+      overview: {
+        totalBookingRevenueCents,
+        totalPlatformCommissionCents,
+        totalCaregiverEarningsCents,
+        totalStripeFeesCents,
+        totalTransfersCents,
+        totalBankPayoutsCents,
+        pendingPayoutsCents,
+        failedPayoutsCents,
+        totalRefundsCents,
+        netPlatformRevenueCents,
+      },
+      caregivers: caregiverRows,
+      recentBookings: bookings || [],
+      failedPayouts: (payouts || []).filter((p) => p.status === "failed" || p.status === "canceled"),
+      disputesAndRefunds: (earnings || []).filter((e) => e.status === "refunded" || e.status === "disputed"),
+    });
+  } catch (err: any) {
+    console.error("[GET /api/admin/wallet]", err);
+    return NextResponse.json({ error: err?.message || "Internal server error" }, { status: 500 });
+  }
+}

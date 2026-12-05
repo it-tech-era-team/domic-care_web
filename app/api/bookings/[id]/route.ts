@@ -2,13 +2,18 @@ import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { verifyRequestSession } from "@/lib/supabase-auth";
 import {
-  transferPayoutToCaregiver,
+  stripe,
   calculateBookingSplit,
-  ensureStripeCaregiverAccount,
 } from "@/lib/stripe";
+import {
+  recordBookingPaymentSucceeded,
+  executeCaregiverTransferForBooking,
+  notifyAdminsFinancialAlert,
+} from "@/lib/wallet-service";
 import {
   sendClientPaymentReceiptEmail,
   sendCaregiverPaymentReceivedEmail,
+  sendBookingAcceptedByCaregiverEmail,
 } from "@/lib/email";
 
 export async function PATCH(
@@ -23,9 +28,17 @@ export async function PATCH(
 
     const { id: bookingId } = await params;
     const body = await req.json().catch(() => ({}));
-    const { status, paymentStatus, paymentIntentId } = body;
+    const { status, paymentStatus, paymentIntentId, action, reason } = body;
 
-    const validStatuses = ["pending", "awaiting_payment", "accepted", "rejected", "completed", "cancelled"];
+    const validStatuses = [
+      "pending",
+      "awaiting_payment",
+      "accepted",
+      "awaiting_family_approval",
+      "rejected",
+      "completed",
+      "cancelled",
+    ];
     if (status && !validStatuses.includes(status)) {
       return NextResponse.json({ error: "Invalid status value" }, { status: 400 });
     }
@@ -60,7 +73,7 @@ export async function PATCH(
             email
           )
         ),
-        profiles (
+        profiles!bookings_user_id_fkey (
           full_name,
           email
         )
@@ -89,70 +102,96 @@ export async function PATCH(
       targetStatus = "awaiting_payment";
     }
 
+    // Caregiver marks job finished -> requires Family approval before funds transfer
+    if (isCaregiver && !isAdmin && status === "completed") {
+      targetStatus = "awaiting_family_approval";
+    }
+
+    // Family (or Admin) approves completion -> marks completed & triggers automatic Stripe transfer
+    const isApprovingCompletion =
+      (isClient || isAdmin) &&
+      (action === "approve_completion" || (status === "completed" && booking.status === "awaiting_family_approval"));
+
+    if (isApprovingCompletion) {
+      if (booking.status !== "awaiting_family_approval" && !isAdmin) {
+        return NextResponse.json(
+          { error: "Booking is not awaiting family completion approval" },
+          { status: 400 }
+        );
+      }
+      targetStatus = "completed";
+    }
+
+    const isReportingIssue = (isClient || isAdmin) && action === "report_issue";
+
     const updatePayload: Record<string, any> = {
       status: targetStatus,
       updated_at: new Date().toISOString(),
     };
 
-    if (paymentStatus) {
+    if (targetStatus === "awaiting_family_approval" && booking.status !== "awaiting_family_approval") {
+      updatePayload.completion_requested_at = new Date().toISOString();
+    }
+
+    if (isApprovingCompletion) {
+      updatePayload.family_approved_at = new Date().toISOString();
+      updatePayload.family_approved_by = user.id;
+    }
+
+    if (isReportingIssue) {
+      updatePayload.family_dispute_reason =
+        typeof reason === "string" && reason.trim()
+          ? reason.trim()
+          : "Family reported an issue with job completion.";
+    }
+
+    // Verify PaymentIntent with Stripe before marking booking paid (strictly no mock/unverified paid states)
+    const effectivePiId = paymentIntentId || booking.payment_intent_id;
+    if (paymentStatus === "paid") {
+      if (
+        !effectivePiId ||
+        effectivePiId.startsWith("pi_sandbox_") ||
+        effectivePiId.startsWith("pi_mock_")
+      ) {
+        return NextResponse.json(
+          { error: "A verified Stripe PaymentIntent is required to mark a booking paid." },
+          { status: 400 }
+        );
+      }
+
+      try {
+        const verified = await recordBookingPaymentSucceeded({
+          bookingId: booking.id,
+          paymentIntentId: effectivePiId,
+        });
+        updatePayload.payment_status = "paid";
+        updatePayload.payment_intent_id = effectivePiId;
+        updatePayload.total_amount = Number((verified.split.grossAmountCents / 100).toFixed(2));
+        updatePayload.platform_fee = Number((verified.split.platformFeeCents / 100).toFixed(2));
+        updatePayload.stripe_fee = Number((verified.split.stripeFeeCents / 100).toFixed(2));
+        updatePayload.caregiver_payout = Number((verified.split.caregiverNetCents / 100).toFixed(2));
+      } catch (verifyErr: any) {
+        return NextResponse.json(
+          { error: verifyErr?.message || "PaymentIntent verification failed" },
+          { status: 400 }
+        );
+      }
+    } else if (paymentStatus) {
       updatePayload.payment_status = paymentStatus;
     }
-    if (paymentIntentId) {
+
+    if (paymentIntentId && !updatePayload.payment_intent_id) {
       updatePayload.payment_intent_id = paymentIntentId;
     }
 
-    // 2. Handling Completion & Stripe Transfer (88% Caregiver Payout, 12% Platform Fee)
-    if (targetStatus === "completed") {
-      const cgProf = Array.isArray(booking.caregiver_profiles)
-        ? booking.caregiver_profiles[0]
-        : booking.caregiver_profiles;
-
-      const cgUserProf = cgProf ? (Array.isArray(cgProf.profiles) ? cgProf.profiles[0] : cgProf.profiles) : null;
-      let caregiverStripeAccountId = cgProf?.stripe_account_id;
-      const totalAmountUSD = Number(booking.total_amount || 44);
-
-      const split = calculateBookingSplit(totalAmountUSD > 0 ? totalAmountUSD : 44);
-
-      updatePayload.total_amount = split.totalAmountUSD;
-      updatePayload.platform_fee = split.platformFeeUSD;
-      updatePayload.caregiver_payout = split.caregiverPayoutUSD;
-
-      // Ensure caregiver has a Stripe Account ID
-      if (!caregiverStripeAccountId) {
-        caregiverStripeAccountId = await ensureStripeCaregiverAccount(
-          booking.caregiver_id,
-          cgUserProf?.email || "",
-          cgUserProf?.full_name || "Caregiver"
-        );
-
-        if (caregiverStripeAccountId) {
-          await supabase
-            .from("caregiver_profiles")
-            .update({
-              stripe_account_id: caregiverStripeAccountId,
-              payouts_enabled: true,
-            })
-            .eq("id", booking.caregiver_id);
-        }
-      }
-
-      // Trigger Stripe transfer if account ID exists and not yet transferred
-      if (caregiverStripeAccountId && booking.payment_status !== "transferred") {
-        try {
-          const transfer = await transferPayoutToCaregiver({
-            caregiverStripeAccountId,
-            paymentIntentId: booking.payment_intent_id || paymentIntentId,
-            payoutAmountUSD: split.caregiverPayoutUSD,
-            bookingId: booking.id,
-          });
-
-          updatePayload.payment_status = "transferred";
-          updatePayload.transfer_id = transfer.id;
-          console.log(`[Stripe Transfer SUCCESS] Transferred payout to ${caregiverStripeAccountId}. Transfer ID: ${transfer.id}`);
-        } catch (stripeErr: any) {
-          console.error("[Stripe Transfer Exception]:", stripeErr?.message || stripeErr);
-          updatePayload.payment_status = "payout_pending";
-        }
+    // 2. Handling Completion & Automatic Stripe Transfer ONLY after Family approval (or Admin completion)
+    if (targetStatus === "completed" && !isReportingIssue) {
+      const totalAmountUSD = Number(booking.total_amount || 0);
+      if (totalAmountUSD > 0 && !updatePayload.total_amount) {
+        const split = calculateBookingSplit(totalAmountUSD);
+        updatePayload.total_amount = split.totalAmountUSD;
+        updatePayload.platform_fee = split.platformFeeUSD;
+        updatePayload.caregiver_payout = split.caregiverPayoutUSD;
       }
     }
 
@@ -165,6 +204,36 @@ export async function PATCH(
     if (updateError) {
       console.error("[PATCH /api/bookings/[id]] Update Error:", updateError);
       return NextResponse.json({ error: updateError.message }, { status: 400 });
+    }
+
+    // Trigger automatic Stripe Transfer after Family approves completion
+    let transferResult: { alreadyTransferred?: boolean; deferred?: boolean; transferId?: string; reason?: string } | null = null;
+    if (targetStatus === "completed" && !isReportingIssue) {
+      transferResult = await executeCaregiverTransferForBooking(booking.id);
+      if (transferResult?.transferId) {
+        updatePayload.transfer_id = transferResult.transferId;
+        updatePayload.payment_status = "transferred";
+      } else if (transferResult?.deferred) {
+        updatePayload.payment_status = "payout_pending";
+      }
+    }
+
+    // Notify Family when Caregiver requests completion approval
+    if (targetStatus === "awaiting_family_approval" && booking.status !== "awaiting_family_approval") {
+      await supabase.from("notifications").insert({
+        user_id: booking.user_id,
+        title: "Job Completion Approval Required",
+        message: "Your caregiver marked this booking as completed. Please confirm in Payments or Bookings to release payment.",
+        type: "booking_update",
+        is_read: false,
+      });
+    }
+
+    if (isReportingIssue) {
+      await notifyAdminsFinancialAlert(
+        "Family Reported Job Completion Issue",
+        `Family reported an issue on booking ${booking.id}: ${updatePayload.family_dispute_reason}. Funds remain held.`
+      );
     }
 
     // 4. Notifications & Auto-Conversation setup
@@ -220,7 +289,30 @@ export async function PATCH(
       } catch (convErr) {
         console.error("[PATCH /api/bookings/[id]] Auto-Chat Error:", convErr);
       }
-      // Note: NO email dispatched on booking request or accept.
+
+      // 3. Email family that caregiver accepted and payment is ready
+      const clientEmail = (b.profiles as any)?.email;
+      const clientName = (b.profiles as any)?.full_name || "Client";
+      if (clientEmail) {
+        const appointmentDate = new Date(b.start_date);
+        const formattedDate = !isNaN(appointmentDate.getTime())
+          ? appointmentDate.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
+          : dateOnly;
+        try {
+          await sendBookingAcceptedByCaregiverEmail({
+            to: clientEmail,
+            userName: clientName,
+            caregiverName,
+            serviceName,
+            appointmentDateTime: formattedDate,
+            location: b.location || "Client address",
+            totalAmount: updatePayload.total_amount || booking.total_amount || 0,
+            bookingId: booking.id,
+          });
+        } catch (emailErr) {
+          console.error("[PATCH /api/bookings/[id]] Accept email error:", emailErr);
+        }
+      }
     } else if (paymentStatus === "paid") {
       // Payment Completed - Auto-Chat Message
       try {
@@ -268,34 +360,44 @@ export async function PATCH(
         ? appointmentDate.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
         : dateOnly;
 
-      // 1. Client Receipt Email
+      // 1. Client Receipt Email & 2. Caregiver Payment Received Email (awaited safely)
+      const paymentEmails: Promise<any>[] = [];
       if (clientEmail) {
-        sendClientPaymentReceiptEmail({
-          to: clientEmail,
-          userName: clientName,
-          caregiverName,
-          serviceName,
-          appointmentDateTime: formattedDate,
-          location: b.location || "Client address",
-          caregiverPayout: updatePayload.caregiver_payout || booking.caregiver_payout || 0,
-          platformFee: updatePayload.platform_fee || booking.platform_fee || 0,
-          totalAmount: updatePayload.total_amount || booking.total_amount || 0,
-          bookingId: booking.id,
-        }).catch((emailErr) => console.error("[PATCH /api/bookings/[id]] Client email error:", emailErr));
+        paymentEmails.push(
+          sendClientPaymentReceiptEmail({
+            to: clientEmail,
+            userName: clientName,
+            caregiverName,
+            serviceName,
+            appointmentDateTime: formattedDate,
+            location: b.location || "Client address",
+            caregiverPayout: updatePayload.caregiver_payout || booking.caregiver_payout || 0,
+            platformFee: updatePayload.platform_fee || booking.platform_fee || 0,
+            totalAmount: updatePayload.total_amount || booking.total_amount || 0,
+            bookingId: booking.id,
+          })
+        );
       }
 
-      // 2. Caregiver Payment Received Email
       if (caregiverEmail) {
-        sendCaregiverPaymentReceivedEmail({
-          to: caregiverEmail,
-          caregiverName,
-          clientName,
-          serviceName,
-          appointmentDateTime: formattedDate,
-          location: b.location || "Client address",
-          caregiverPayout: updatePayload.caregiver_payout || booking.caregiver_payout || 0,
-          bookingId: booking.id,
-        }).catch((emailErr) => console.error("[PATCH /api/bookings/[id]] Caregiver email error:", emailErr));
+        paymentEmails.push(
+          sendCaregiverPaymentReceivedEmail({
+            to: caregiverEmail,
+            caregiverName,
+            clientName,
+            serviceName,
+            appointmentDateTime: formattedDate,
+            location: b.location || "Client address",
+            caregiverPayout: updatePayload.caregiver_payout || booking.caregiver_payout || 0,
+            bookingId: booking.id,
+          })
+        );
+      }
+
+      if (paymentEmails.length > 0) {
+        await Promise.allSettled(paymentEmails).catch((emailErr) =>
+          console.error("[PATCH /api/bookings/[id]] Payment email error:", emailErr)
+        );
       }
     }
 

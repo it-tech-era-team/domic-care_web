@@ -64,8 +64,8 @@ export async function GET(req: NextRequest) {
           hourly_rate: 25.00,
           gender: "Other",
           date_of_birth: "1990-01-01",
-          address: "Main Street",
-          city: "Sofia",
+          address: "",
+          city: "",
           approval_status: "pending",
           updated_at: new Date().toISOString(),
         }, { onConflict: "id" });
@@ -228,12 +228,49 @@ export async function PATCH(req: NextRequest) {
     if (address !== undefined) updates.address = address;
     if (city !== undefined) updates.city = city;
     
-    if (latitude !== undefined && longitude !== undefined) {
+    if (latitude !== undefined && longitude !== undefined && (Number(latitude) !== 0 || Number(longitude) !== 0)) {
       updates.latitude = Number(latitude);
       updates.longitude = Number(longitude);
       // Construct PostGIS geography point (WKT: POINT(longitude latitude))
       updates.location = `POINT(${longitude} ${latitude})`;
+    } else if (address !== undefined || city !== undefined) {
+      // Server-side Nominatim geocoding fallback when address/city changes without valid coordinates
+      const searchQuery = [address, city].filter((v) => typeof v === "string" && v.trim()).join(", ");
+      if (searchQuery.length >= 3) {
+        try {
+          const geoUrl = new URL("https://nominatim.openstreetmap.org/search");
+          geoUrl.searchParams.set("q", searchQuery);
+          geoUrl.searchParams.set("format", "json");
+          geoUrl.searchParams.set("limit", "1");
+          const geoRes = await fetch(geoUrl.toString(), {
+            headers: { "User-Agent": "DomicCare/1.0 (support@domiccare.com)" },
+          });
+          if (geoRes.ok) {
+            const geoJson = await geoRes.json();
+            if (Array.isArray(geoJson) && geoJson.length > 0) {
+              const gLat = parseFloat(geoJson[0].lat);
+              const gLon = parseFloat(geoJson[0].lon);
+              if (!isNaN(gLat) && !isNaN(gLon)) {
+                updates.latitude = gLat;
+                updates.longitude = gLon;
+                updates.location = `POINT(${gLon} ${gLat})`;
+              }
+            }
+          }
+        } catch (geoErr) {
+          console.warn("[PATCH /api/caregivers/profile] Geocode fallback warning:", geoErr);
+        }
+      }
     }
+
+    // Fetch existing approval_status so profile edits NEVER overwrite "approved" back to "pending"
+    const { data: existingRow } = await supabase
+      .from("caregiver_profiles")
+      .select("approval_status")
+      .eq("id", user.id)
+      .maybeSingle();
+
+    const preservedApprovalStatus = existingRow?.approval_status || "pending";
 
     // Ensure parent caregiver_profile row exists via upsert before child table operations
     // Fall back to valid defaults so Postgres constraints (date_of_birth NOT NULL, caregiver_bio_min_length) are never violated
@@ -250,17 +287,17 @@ export async function PATCH(req: NextRequest) {
       hourly_rate: updates.hourly_rate !== undefined ? Number(updates.hourly_rate) : 25.00,
       gender: updates.gender || "Other",
       date_of_birth: updates.date_of_birth || "1990-01-01",
-      address: updates.address || "Main Street",
-      city: updates.city || "Sofia",
-      approval_status: updates.approval_status || "pending",
+      address: updates.address ?? "",
+      city: updates.city ?? "",
+      approval_status: preservedApprovalStatus,
       updated_at: new Date().toISOString(),
       ...updates,
     };
     profilePayload.bio = safeBio;
     if (!profilePayload.date_of_birth) profilePayload.date_of_birth = "1990-01-01";
     if (!profilePayload.gender) profilePayload.gender = "Other";
-    if (!profilePayload.address) profilePayload.address = "Main Street";
-    if (!profilePayload.city) profilePayload.city = "Sofia";
+    if (profilePayload.address === undefined || profilePayload.address === null) profilePayload.address = "";
+    if (profilePayload.city === undefined || profilePayload.city === null) profilePayload.city = "";
 
     const { error: upsertError } = await supabase
       .from("caregiver_profiles")

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
+import { supabase } from '@/lib/supabase';
 
 // --- TypeScript Interfaces ---
 export type Role = 'user' | 'caregiver' | 'admin';
@@ -55,7 +56,7 @@ export interface Booking {
   serviceName: string;
   startDate: string;
   endDate: string;
-  status: 'pending' | 'awaiting_payment' | 'accepted' | 'rejected' | 'completed' | 'cancelled';
+  status: 'pending' | 'awaiting_payment' | 'accepted' | 'awaiting_family_approval' | 'rejected' | 'completed' | 'cancelled';
   notes: string;
   location?: string;
   totalAmount?: number;
@@ -150,6 +151,8 @@ interface CareConnectContextType {
   signupUser: (fullName: string, email: string, phone: string, password: string, role: Role) => Promise<boolean>;
   requestBooking: (caregiverId: string, serviceName: string, date: string, timeSlot: string, location: string, notes: string) => Promise<boolean>;
   updateBookingStatus: (bookingId: string, status: Booking['status']) => Promise<boolean>;
+  approveJobCompletion: (bookingId: string) => Promise<boolean>;
+  reportJobIssue: (bookingId: string, reason: string) => Promise<boolean>;
   submitReview: (bookingId: string, rating: number, comment: string) => Promise<boolean>;
   sendMessage: (conversationId: string, senderId: string, text: string) => Promise<void>;
   fetchMessages: (conversationId: string) => Promise<void>;
@@ -243,8 +246,6 @@ export const CareConnectProvider: React.FC<{ children: React.ReactNode }> = ({ c
       let url = user.role === 'admin' ? '/api/admin/caregivers' : '/api/caregivers';
       if (user.role !== 'admin') {
         const params = new URLSearchParams();
-        params.append('userLat', '42.6977');
-        params.append('userLng', '23.3219');
         if (filters && filters.isActive) {
           if (filters.searchQuery) params.append('search', filters.searchQuery);
           if (filters.selectedService && filters.selectedService !== 'All') params.append('service', filters.selectedService);
@@ -253,7 +254,8 @@ export const CareConnectProvider: React.FC<{ children: React.ReactNode }> = ({ c
           if (filters.maxDistance && filters.maxDistance < 250) params.append('maxDistance', String(filters.maxDistance));
           if (filters.selectedDay && filters.selectedDay !== 'All') params.append('day', filters.selectedDay);
         }
-        url += '?' + params.toString();
+        const queryString = params.toString();
+        if (queryString) url += '?' + queryString;
       }
 
       fetch(url)
@@ -374,7 +376,25 @@ export const CareConnectProvider: React.FC<{ children: React.ReactNode }> = ({ c
       }
     };
 
-    const interval = setInterval(performSyncCheck, 30000);
+    let realtimeDebounce: ReturnType<typeof setTimeout> | null = null;
+    const scheduleRealtimeRefresh = () => {
+      if (realtimeDebounce) clearTimeout(realtimeDebounce);
+      realtimeDebounce = setTimeout(() => {
+        refreshData(currentUser);
+      }, 300);
+    };
+
+    // Supabase Realtime subscriptions for instant updates across bookings, notifications, messages, and caregiver verification
+    const channel = supabase
+      .channel(`domiccare-realtime-${currentUser.id}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'bookings' }, scheduleRealtimeRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications', filter: `user_id=eq.${currentUser.id}` }, scheduleRealtimeRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, scheduleRealtimeRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'caregiver_profiles' }, scheduleRealtimeRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'caregiver_documents' }, scheduleRealtimeRefresh)
+      .subscribe();
+
+    const interval = setInterval(performSyncCheck, 10000);
 
     const handleVisibilityChange = () => {
       if (!document.hidden) {
@@ -382,11 +402,19 @@ export const CareConnectProvider: React.FC<{ children: React.ReactNode }> = ({ c
       }
     };
 
+    const handleWindowFocus = () => {
+      performSyncCheck();
+    };
+
     document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('focus', handleWindowFocus);
 
     return () => {
       clearInterval(interval);
+      if (realtimeDebounce) clearTimeout(realtimeDebounce);
+      supabase.removeChannel(channel);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('focus', handleWindowFocus);
     };
   }, [currentUser]);
 
@@ -521,6 +549,50 @@ export const CareConnectProvider: React.FC<{ children: React.ReactNode }> = ({ c
       }
     } catch (err) {
       showToast('Update Error', 'Could not update booking status.', 'error');
+      return false;
+    }
+  };
+
+  const approveJobCompletion = async (bookingId: string): Promise<boolean> => {
+    try {
+      const res = await fetch(`/api/bookings/${bookingId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'approve_completion' }),
+      });
+
+      if (res.ok) {
+        showToast('Job Approved', 'Completion approved and caregiver payment released.', 'success');
+        await refreshData();
+        return true;
+      }
+      const data = await res.json().catch(() => ({}));
+      showToast('Approval Failed', data.error || 'Could not approve completion', 'error');
+      return false;
+    } catch {
+      showToast('Approval Error', 'Could not approve job completion.', 'error');
+      return false;
+    }
+  };
+
+  const reportJobIssue = async (bookingId: string, reason: string): Promise<boolean> => {
+    try {
+      const res = await fetch(`/api/bookings/${bookingId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'report_issue', reason }),
+      });
+
+      if (res.ok) {
+        showToast('Issue Reported', 'Payment is held while our Admin team reviews your report.', 'warning');
+        await refreshData();
+        return true;
+      }
+      const data = await res.json().catch(() => ({}));
+      showToast('Report Failed', data.error || 'Could not submit issue report', 'error');
+      return false;
+    } catch {
+      showToast('Report Error', 'Could not submit issue report.', 'error');
       return false;
     }
   };
@@ -822,6 +894,8 @@ export const CareConnectProvider: React.FC<{ children: React.ReactNode }> = ({ c
         signupUser,
         requestBooking,
         updateBookingStatus,
+        approveJobCompletion,
+        reportJobIssue,
         submitReview,
         sendMessage,
         fetchMessages,
