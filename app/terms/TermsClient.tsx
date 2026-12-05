@@ -545,7 +545,7 @@ export default function TermsClient() {
                         <strong className="text-slate-900">Preservation of Fault-Based Responsibility (No Blanket Immunity):</strong> This safe harbor provision does not grant blanket immunity or relieve the technical team of accountability. The Technical Development Providers remain accountable for their own proven gross negligence, intentional misconduct, material contractual breach of their signed agreement, or direct statutory violations under applicable law.
                       </li>
                       <li>
-                        <strong className="text-slate-900">Monetary Liability Cap:</strong> In no event shall any aggregate monetary liability of the Technical Providers to an end user under or relating to the Platform exceed the total fees paid by such user to DomicCare in the twelve (12) months preceding the incident (or $100 USD if no fees have been paid), subject to non-waivable mandatory consumer statutes.
+                        <strong className="text-slate-900">Monetary Liability Cap:</strong> In no event shall any aggregate monetary liability of the Technical Providers to an end user under or relating to the Platform exceed the total fees paid by such user to DomicCare in the twelve (12) months preceding the incident (or €100 EUR if no fees have been paid), subject to non-waivable mandatory consumer statutes.
                       </li>
                     </ul>
 
@@ -906,7 +906,7 @@ export default function TermsClient() {
                         <strong className="text-slate-900">Distinction Between DomicCare and Technical Providers:</strong> DomicCare&rsquo;s user-facing liability limits and the Technical Development Providers&rsquo; liability toward DomicCare are defined separately. The technical provider&rsquo;s liability is governed strictly by the signed development agreement and applicable law. DomicCare&rsquo;s commercial, operational, and caregiver liabilities do not automatically transfer to the Technical Development Providers.
                       </p>
                       <p>
-                        <strong className="text-slate-900">Cap Amount:</strong> To the maximum extent permitted by law, the aggregate liability of DomicCare and its technical contractors for all claims under or in connection with these Terms shall be strictly limited to the total fees paid by you to DomicCare during the twelve (12) months preceding the event giving rise to liability, or $100 USD (or local currency equivalent), whichever is greater.
+                        <strong className="text-slate-900">Cap Amount:</strong> To the maximum extent permitted by law, the aggregate liability of DomicCare and its technical contractors for all claims under or in connection with these Terms shall be strictly limited to the total fees paid by you to DomicCare during the twelve (12) months preceding the event giving rise to liability, or €100 EUR (or local currency equivalent), whichever is greater.
                       </p>
                     </div>
 

@@ -32,7 +32,7 @@ import {
   BookOpen,
   Headphones,
   Calendar,
-  DollarSign,
+  Euro,
   Heart,
   ChevronRight
 } from 'lucide-react';
@@ -128,7 +128,7 @@ const POPULAR_GUIDES = [
     title: 'How Caregiver Direct Payouts Work via Stripe',
     badge: 'For Caregivers',
     readTime: '2 min read',
-    icon: DollarSign,
+    icon: Euro,
     steps: [
       'Complete your care shift and log service notes in your Caregiver Portal.',
       'The client approves the timesheet or it automatically confirms after 24 hours of completion.',

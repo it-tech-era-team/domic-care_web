@@ -149,7 +149,7 @@ interface CareConnectContextType {
   login: (email: string, password: string) => Promise<UserProfile | null>;
   logout: () => Promise<void>;
   signupUser: (fullName: string, email: string, phone: string, password: string, role: Role) => Promise<boolean>;
-  requestBooking: (caregiverId: string, serviceName: string, date: string, timeSlot: string, location: string, notes: string) => Promise<boolean>;
+  requestBooking: (caregiverId: string, serviceName: string, date: string, timeSlot: string, location: string, notes: string, endDateOverride?: string) => Promise<boolean>;
   updateBookingStatus: (bookingId: string, status: Booking['status']) => Promise<boolean>;
   approveJobCompletion: (bookingId: string) => Promise<boolean>;
   reportJobIssue: (bookingId: string, reason: string) => Promise<boolean>;
@@ -501,7 +501,7 @@ export const CareConnectProvider: React.FC<{ children: React.ReactNode }> = ({ c
   };
 
   // Booking Operations
-  const requestBooking = async (caregiverId: string, serviceName: string, date: string, timeSlot: string, location: string, notes: string): Promise<boolean> => {
+  const requestBooking = async (caregiverId: string, serviceName: string, date: string, timeSlot: string, location: string, notes: string, endDateOverride?: string): Promise<boolean> => {
     try {
       const times = timeSlot.split('-');
       const startTimeStr = times[0]?.trim() || '09:00';
@@ -514,7 +514,7 @@ export const CareConnectProvider: React.FC<{ children: React.ReactNode }> = ({ c
           caregiverId,
           serviceName,
           startDate: new Date(`${date}T${startTimeStr}:00`).toISOString(),
-          endDate: new Date(`${date}T${endTimeStr}:00`).toISOString(),
+          endDate: new Date(`${endDateOverride || date}T${endTimeStr}:00`).toISOString(),
           location,
           notes,
         }),

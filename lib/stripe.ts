@@ -14,8 +14,8 @@ export const stripe = new Stripe(stripeSecretKey, {
 
 export const PLATFORM_FEE_BPS = 1200; // 12.00% Platform Commission
 export const PLATFORM_FEE_PERCENTAGE = 0.12;
-export const DEFAULT_MINIMUM_PAYOUT_CENTS = 5000; // $50.00 USD
-export const SETTLEMENT_CURRENCY = "usd";
+export const DEFAULT_MINIMUM_PAYOUT_CENTS = 5000; // €50.00 EUR
+export const SETTLEMENT_CURRENCY = "eur";
 
 export type StripeFeePolicy = "caregiver_bears" | "platform_absorbs";
 
@@ -34,11 +34,11 @@ export interface BookingSplitCentsResult {
   stripeFeeCents: number;
   caregiverNetCents: number;
   feeBearer: "caregiver" | "platform";
-  currency: "usd";
+  currency: "eur";
 }
 
 /**
- * Pure integer-cent financial split calculation (USD cents only, zero floating-point math).
+ * Pure integer-cent financial split calculation (EUR cents only, zero floating-point math).
  */
 export function calculateBookingSplitCents(
   grossAmountCents: number,
@@ -62,12 +62,12 @@ export function calculateBookingSplitCents(
     stripeFeeCents: safeStripeFee,
     caregiverNetCents: Math.max(0, rawNet),
     feeBearer,
-    currency: "usd",
+    currency: "eur",
   };
 }
 
 /**
- * Backward-compatible USD booking split helper (uses integer cents internally).
+ * Backward-compatible EUR booking split helper (uses integer cents internally).
  */
 export function calculateBookingSplit(totalAmountUSD: number) {
   const split = calculateBookingSplitCents(Math.round(totalAmountUSD * 100), 0, "caregiver_bears");
@@ -205,7 +205,7 @@ export function mapStripeAccountStatus(account: Stripe.Account): SyncedConnectSt
     payoutsEnabled,
     detailsSubmitted,
     country: account.country || null,
-    defaultCurrency: (account.default_currency || "usd").toLowerCase(),
+    defaultCurrency: (account.default_currency || "eur").toLowerCase(),
     requirementsCurrentlyDue: currentlyDue,
     requirementsEventuallyDue: eventuallyDue,
     disabledReason,
@@ -289,7 +289,7 @@ export function mapStripePayoutFailure(
 }
 
 /**
- * Executes an idempotent Stripe Transfer in USD cents to the caregiver's Express account.
+ * Executes an idempotent Stripe Transfer in EUR cents to the caregiver's Express account.
  */
 export async function transferPayoutToCaregiver({
   caregiverStripeAccountId,
@@ -353,7 +353,7 @@ export async function transferPayoutToCaregiver({
     description: `DomiCare Caregiver Earnings for Booking ${bookingId.slice(0, 8)}`,
     metadata: {
       booking_id: bookingId,
-      usd_net_cents: String(
+      eur_net_cents: String(
         typeof payoutAmountCents === "number"
           ? Math.round(payoutAmountCents)
           : Math.round((payoutAmountUSD ?? 0) * 100)

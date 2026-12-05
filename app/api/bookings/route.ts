@@ -90,7 +90,7 @@ export async function GET(req: NextRequest) {
         totalAmount: b.total_amount ? Number(b.total_amount) : 0,
         platformFee: b.platform_fee ? Number(b.platform_fee) : 0,
         caregiverPayout: b.caregiver_payout ? Number(b.caregiver_payout) : 0,
-        currency: "USD",
+        currency: "EUR",
         formattedTotal: formatCurrency(b.total_amount ? Number(b.total_amount) : 0),
         paymentStatus: b.payment_status || "unpaid",
         paymentIntentId: b.payment_intent_id || null,

@@ -104,7 +104,12 @@ export default function Footer() {
             <p className="text-xs text-slate-400 mb-4 leading-relaxed">Get the DomicCare app for a better experience.</p>
             <div className="space-y-3">
               {/* Google Play */}
-              <a href="#" className="flex items-center gap-3 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 hover:border-slate-600 px-4 py-2.5 transition-all group">
+              <a
+                href={process.env.NEXT_PUBLIC_GOOGLE_PLAY_URL || 'https://play.google.com/store/apps/details?id=com.domiccare&pcampaignid=web_share'}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-3 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 hover:border-slate-600 px-4 py-2.5 transition-all group"
+              >
                 <svg className="h-6 w-6 shrink-0" viewBox="0 0 24 24" fill="currentColor">
                   <path d="M3.18 23.76c.24.13.52.17.81.1l11.5-6.63-2.47-2.47-9.84 9zm15.54-8.97l2.32-1.34c.67-.38.67-1.02 0-1.4L18.72 10.5l-2.71 2.71 2.71 2.58zM3 .24L13.5 6.77l-2.47 2.47L3.18.34A1 1 0 0 0 3 .24zm9.79 9.29l1.71-1.71-9.5-5.48-1.71 1.71 9.5 5.48z" />
                 </svg>
@@ -114,15 +119,41 @@ export default function Footer() {
                 </div>
               </a>
               {/* App Store */}
-              <a href="#" className="flex items-center gap-3 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 hover:border-slate-600 px-4 py-2.5 transition-all group">
-                <svg className="h-6 w-6 shrink-0" viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.8-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M13 3.5c.73-.83 1.94-1.46 2.94-1.5.13 1.17-.34 2.35-1.04 3.19-.69.85-1.83 1.51-2.95 1.42-.15-1.15.41-2.35 1.05-3.11z" />
-                </svg>
-                <div>
-                  <p className="text-[9px] text-slate-400 font-medium uppercase tracking-wide">Download on the</p>
-                  <p className="text-xs font-bold text-white">App Store</p>
+              {process.env.NEXT_PUBLIC_APP_STORE_URL ? (
+                <a
+                  href={process.env.NEXT_PUBLIC_APP_STORE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center gap-3 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 hover:border-slate-600 px-4 py-2.5 transition-all group"
+                >
+                  <svg className="h-6 w-6 shrink-0" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.8-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M13 3.5c.73-.83 1.94-1.46 2.94-1.5.13 1.17-.34 2.35-1.04 3.19-.69.85-1.83 1.51-2.95 1.42-.15-1.15.41-2.35 1.05-3.11z" />
+                  </svg>
+                  <div>
+                    <p className="text-[9px] text-slate-400 font-medium uppercase tracking-wide">Download on the</p>
+                    <p className="text-xs font-bold text-white">App Store</p>
+                  </div>
+                </a>
+              ) : (
+                <div
+                  aria-disabled="true"
+                  title="DomicCare iOS app is coming soon to the App Store"
+                  className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-800/60 px-4 py-2.5 opacity-80 cursor-not-allowed"
+                >
+                  <div className="flex items-center gap-3">
+                    <svg className="h-6 w-6 shrink-0" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.8-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M13 3.5c.73-.83 1.94-1.46 2.94-1.5.13 1.17-.34 2.35-1.04 3.19-.69.85-1.83 1.51-2.95 1.42-.15-1.15.41-2.35 1.05-3.11z" />
+                    </svg>
+                    <div>
+                      <p className="text-[9px] text-slate-400 font-medium uppercase tracking-wide">Download on the</p>
+                      <p className="text-xs font-bold text-white">App Store</p>
+                    </div>
+                  </div>
+                  <span className="rounded-full bg-slate-700/80 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-slate-300">
+                    Soon
+                  </span>
                 </div>
-              </a>
+              )}
             </div>
           </div>
         </div>

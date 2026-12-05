@@ -43,7 +43,7 @@ export async function GET(req: NextRequest) {
     let stripeLiveBalance: { availableCents: number; pendingCents: number; currency: string } = {
       availableCents: resolvedSummary.available_balance_cents || 0,
       pendingCents: 0,
-      currency: "usd",
+      currency: "eur",
     };
 
     if (connectAccount?.stripe_account_id && process.env.STRIPE_SECRET_KEY && !process.env.STRIPE_SECRET_KEY.includes("dummy")) {
@@ -52,28 +52,28 @@ export async function GET(req: NextRequest) {
           {},
           { stripeAccount: connectAccount.stripe_account_id }
         );
-        const usdAvail = liveBal.available.find((b) => b.currency.toLowerCase() === "usd");
+        const eurAvail = liveBal.available.find((b) => b.currency.toLowerCase() === "eur");
         const activeAvail =
-          usdAvail && usdAvail.amount > 0
-            ? usdAvail
-            : liveBal.available.find((b) => b.amount > 0) || usdAvail || liveBal.available[0];
-        const usdPend = liveBal.pending.find((b) => b.currency.toLowerCase() === "usd");
+          eurAvail && eurAvail.amount > 0
+            ? eurAvail
+            : liveBal.available.find((b) => b.amount > 0) || eurAvail || liveBal.available[0];
+        const eurPend = liveBal.pending.find((b) => b.currency.toLowerCase() === "eur");
         const activePend =
-          usdPend && usdPend.amount > 0
-            ? usdPend
-            : liveBal.pending.find((b) => b.amount > 0) || usdPend || liveBal.pending[0];
+          eurPend && eurPend.amount > 0
+            ? eurPend
+            : liveBal.pending.find((b) => b.amount > 0) || eurPend || liveBal.pending[0];
 
         const detectedCurrency = (
           activePend?.currency ||
           activeAvail?.currency ||
           connectAccount.default_currency ||
-          "usd"
+          "eur"
         ).toLowerCase();
 
         let rawAvailableCents = activeAvail?.amount ?? 0;
         let rawPendingCents = activePend?.amount ?? 0;
 
-        if (detectedCurrency !== "usd" && (rawAvailableCents > 0 || rawPendingCents > 0)) {
+        if (detectedCurrency !== "eur" && (rawAvailableCents > 0 || rawPendingCents > 0)) {
           const [{ data: xfers }, { data: earnRows }] = await Promise.all([
             supabase
               .from("stripe_transfers")
@@ -87,26 +87,26 @@ export async function GET(req: NextRequest) {
           ]);
 
           const earnMap = new Map((earnRows || []).map((e) => [e.booking_id, e.net_amount_cents || 0]));
-          let totalUsd = 0;
+          let totalEur = 0;
           let totalSettled = 0;
           for (const x of xfers || []) {
             if ((x.currency || "").toLowerCase() === detectedCurrency && (x.amount_cents || 0) > 0) {
-              const usdVal = earnMap.get(x.booking_id) || 0;
-              if (usdVal > 0) {
-                totalUsd += usdVal;
+              const eurVal = earnMap.get(x.booking_id) || 0;
+              if (eurVal > 0) {
+                totalEur += eurVal;
                 totalSettled += x.amount_cents;
               }
             }
           }
-          const usdPerSettled = totalSettled > 0 ? totalUsd / totalSettled : 1.08;
-          rawAvailableCents = Math.round(rawAvailableCents * usdPerSettled);
-          rawPendingCents = Math.round(rawPendingCents * usdPerSettled);
+          const eurPerSettled = totalSettled > 0 ? totalEur / totalSettled : 1;
+          rawAvailableCents = Math.round(rawAvailableCents * eurPerSettled);
+          rawPendingCents = Math.round(rawPendingCents * eurPerSettled);
         }
 
         stripeLiveBalance = {
           availableCents: rawAvailableCents,
           pendingCents: rawPendingCents,
-          currency: "usd",
+          currency: "eur",
         };
 
         resolvedSummary.available_balance_cents = rawAvailableCents;
@@ -157,7 +157,7 @@ export async function GET(req: NextRequest) {
       .limit(100);
 
     return NextResponse.json({
-      currency: "USD",
+      currency: "EUR",
       policy,
       summary: resolvedSummary,
       stripeLiveBalance,

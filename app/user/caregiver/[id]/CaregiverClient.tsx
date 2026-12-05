@@ -42,7 +42,8 @@ export default function CaregiverClient({ id }: ClientProps) {
   const [activeTab, setActiveTab] = useState<'about' | 'availability' | 'reviews'>('about');
 
   // Booking Form State
-  const [bookingDate, setBookingDate] = useState('');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
   const [selectedService, setSelectedService] = useState('');
   const [fromTime, setFromTime] = useState("");
   const [toTime, setToTime] = useState("");
@@ -54,18 +55,23 @@ export default function CaregiverClient({ id }: ClientProps) {
   const [floor, setFloor] = useState("");
   const [apartment, setApartment] = useState("");
 
+  const todayLocal = useMemo(() => {
+    const now = new Date();
+    return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().split('T')[0];
+  }, []);
+
   // Dynamic duration & estimated total cost calculation
   const pricingEstimate = useMemo(() => {
     const rate = caregiver?.hourlyRate || 25;
-    if (!fromTime || !toTime) return null;
-    const [fh, fm] = fromTime.split(':').map(Number);
-    const [th, tm] = toTime.split(':').map(Number);
-    if (isNaN(fh) || isNaN(fm) || isNaN(th) || isNaN(tm)) return null;
-    const diffMinutes = (th * 60 + tm) - (fh * 60 + fm);
+    if (!startDate || !endDate || !fromTime || !toTime) return null;
+    const startDt = new Date(`${startDate}T${fromTime}:00`);
+    const endDt = new Date(`${endDate}T${toTime}:00`);
+    if (isNaN(startDt.getTime()) || isNaN(endDt.getTime())) return null;
+    const diffMinutes = (endDt.getTime() - startDt.getTime()) / (1000 * 60);
     if (diffMinutes <= 0) return null;
     const hours = Math.max(0.5, diffMinutes / 60);
     return calculatePricing(hours, rate);
-  }, [fromTime, toTime, caregiver?.hourlyRate]);
+  }, [startDate, endDate, fromTime, toTime, caregiver?.hourlyRate]);
   const [bookingNotes, setBookingNotes] = useState('');
   const [isSuccess, setIsSuccess] = useState(false);
   const [isBookingSubmitting, setIsBookingSubmitting] = useState(false);
@@ -114,24 +120,28 @@ export default function CaregiverClient({ id }: ClientProps) {
 
   const handleBookingSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const today = new Date().toISOString().split("T")[0];
+    if (!startDate || !endDate || !selectedService || !fromTime || !toTime || !caregiver) return;
 
-    if (bookingDate === today) {
-      const now = new Date();
+    const now = new Date();
+    const startDt = new Date(`${startDate}T${fromTime}:00`);
+    const endDt = new Date(`${endDate}T${toTime}:00`);
 
-      const [hours, minutes] = fromTime.split(":").map(Number);
+    if (isNaN(startDt.getTime()) || isNaN(endDt.getTime())) {
+      setTimeError("Please select valid start and end dates & times.");
+      return;
+    }
 
-      const selectedTime = new Date();
-      selectedTime.setHours(hours, minutes, 0, 0);
+    if (startDt <= now) {
+      setTimeError("Start date & time must be in the future.");
+      return;
+    }
 
-      if (selectedTime <= now) {
-        setTimeError("Selected time has already passed. Please choose a future time.");
-        return;
-      }
+    if (endDt <= startDt) {
+      setTimeError("End date & time must be after start date & time.");
+      return;
     }
 
     setTimeError("");
-    if (!bookingDate || !selectedService || !fromTime || !toTime || !caregiver) return;
 
     const formattedLocation = formatStructuredAddress({
       baseAddress: location,
@@ -146,10 +156,11 @@ export default function CaregiverClient({ id }: ClientProps) {
     const ok = await requestBooking(
       caregiver.id,
       selectedService,
-      bookingDate,
+      startDate,
       `${fromTime} - ${toTime}`,
       formattedLocation,
-      bookingNotes
+      bookingNotes,
+      endDate
     );
 
     setIsBookingSubmitting(false);
@@ -419,47 +430,71 @@ export default function CaregiverClient({ id }: ClientProps) {
                 </select>
               </div>
 
-              {/* Select Date */}
-              <div className="space-y-1.5">
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">Select Date</label>
-                <div className="relative">
-                  <input
-                    type="date"
-                    required
-                    min={new Date().toISOString().split('T')[0]}
-                    value={bookingDate}
-                    onChange={(e) => setBookingDate(e.target.value)}
-                    className="w-full rounded-2xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
-                  />
+              {/* Start Date & Start Time */}
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="space-y-1.5">
+                    <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider">Start Date</label>
+                    <input
+                      type="date"
+                      required
+                      min={todayLocal}
+                      value={startDate}
+                      onChange={(e) => {
+                        const nextStart = e.target.value;
+                        setStartDate(nextStart);
+                        if (!endDate || endDate < nextStart) {
+                          setEndDate(nextStart);
+                        }
+                        setTimeError("");
+                      }}
+                      className="w-full rounded-2xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider">Start Time</label>
+                    <input
+                      type="time"
+                      required
+                      value={fromTime}
+                      onChange={(e) => {
+                        setFromTime(e.target.value);
+                        setTimeError("");
+                      }}
+                      className="w-full rounded-2xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
+                    />
+                  </div>
                 </div>
-              </div>
 
-              {/* Time Slots */}
-              <div className="space-y-1.5">
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-                  Time Interval
-                </label>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="time"
-                    required
-                    value={fromTime}
-                    onChange={(e) => {
-                      setFromTime(e.target.value);
-                      setTimeError("");
-                    }}
-                    className="w-full rounded-2xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
-                  />
-
-                  <input
-                    type="time"
-                    required
-                    value={toTime}
-                    min={fromTime}
-                    onChange={(e) => setToTime(e.target.value)}
-                    className="w-full rounded-2xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
-                  />
+                {/* End Date & End Time */}
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="space-y-1.5">
+                    <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider">End Date</label>
+                    <input
+                      type="date"
+                      required
+                      min={startDate || todayLocal}
+                      value={endDate}
+                      onChange={(e) => {
+                        setEndDate(e.target.value);
+                        setTimeError("");
+                      }}
+                      className="w-full rounded-2xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider">End Time</label>
+                    <input
+                      type="time"
+                      required
+                      value={toTime}
+                      onChange={(e) => {
+                        setToTime(e.target.value);
+                        setTimeError("");
+                      }}
+                      className="w-full rounded-2xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
+                    />
+                  </div>
                 </div>
 
                 {timeError && (
@@ -548,7 +583,7 @@ export default function CaregiverClient({ id }: ClientProps) {
                     </div>
                     <div className="flex justify-between items-center text-slate-600 font-semibold">
                       <span>Platform Fee</span>
-                      <span className="text-emerald-600 font-bold">$0.00 (Included)</span>
+                      <span className="text-emerald-600 font-bold">€0.00 (Included)</span>
                     </div>
                     <div className="border-t border-blue-200/80 pt-2 flex justify-between items-center">
                       <span className="text-blue-900 font-black uppercase text-[10px] tracking-wider">Total Estimated Cost</span>

@@ -8,7 +8,7 @@ import { useCareConnect, Booking } from '@/context/useCareConnect';
 import { formatCurrency } from '@/lib/currency';
 import {
   Calendar,
-  DollarSign,
+  Euro,
   CheckCircle2,
   Star,
   AlertTriangle,
@@ -34,7 +34,7 @@ export default function CaregiverDashboard() {
   const [actionType, setActionType] = useState<'accept' | 'reject' | 'complete' | null>(null);
   const [dismissedAlertIds, setDismissedAlertIds] = useState<string[]>([]);
   const [mounted, setMounted] = useState(false);
-  const [walletEarningsUSD, setWalletEarningsUSD] = useState<number | null>(null);
+  const [walletEarningsEUR, setWalletEarningsEUR] = useState<number | null>(null);
 
   useEffect(() => {
     setMounted(true);
@@ -42,7 +42,7 @@ export default function CaregiverDashboard() {
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (data?.summary?.total_earnings_cents !== undefined) {
-          setWalletEarningsUSD(Number((data.summary.total_earnings_cents / 100).toFixed(2)));
+          setWalletEarningsEUR(Number((data.summary.total_earnings_cents / 100).toFixed(2)));
         }
       })
       .catch(() => {});
@@ -95,7 +95,7 @@ export default function CaregiverDashboard() {
   const completedJobs = caregiverBookings.filter((b) => b.status === 'completed');
 
   const estimatedEarnings = useMemo(() => {
-    if (walletEarningsUSD !== null) return walletEarningsUSD;
+    if (walletEarningsEUR !== null) return walletEarningsEUR;
     const rate = profile?.hourlyRate || 20;
     return completedJobs.reduce((sum, job) => {
       const start = new Date(job.startDate).getTime();
@@ -103,7 +103,7 @@ export default function CaregiverDashboard() {
       const hours = Math.max(1, Math.round((end - start) / (1000 * 60 * 60)));
       return sum + Number((hours * rate * 0.88).toFixed(2));
     }, 0);
-  }, [completedJobs, profile, walletEarningsUSD]);
+  }, [completedJobs, profile, walletEarningsEUR]);
 
   const formatDate = (isoString: string) => {
     if (!isoString) return '—';
@@ -238,17 +238,16 @@ export default function CaregiverDashboard() {
 
         {/* 4 Decent Executive Metric Cards */}
         <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-4">
-
           {/* Estimated Earnings */}
           <div className="bg-white rounded-3xl border border-slate-200 p-6 text-slate-900 shadow-xs hover:border-emerald-300 hover:shadow-md transition-all flex flex-col justify-between min-h-[140px]">
             <div className="flex items-center justify-between">
               <div className="h-12 w-12 rounded-2xl bg-emerald-50 text-emerald-600 border border-emerald-100 flex items-center justify-center font-bold shadow-2xs">
-                <DollarSign size={24} />
+                <Euro size={24} />
               </div>
               <span className="rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 px-3 py-1 text-[10px] font-extrabold uppercase tracking-wider">Earnings</span>
             </div>
             <div className="mt-4">
-              <h2 className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight">${estimatedEarnings}</h2>
+              <h2 className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight">€{estimatedEarnings}</h2>
               <p className="mt-1 text-xs text-slate-500 font-semibold">Completed Sessions Total</p>
             </div>
           </div>
@@ -591,7 +590,7 @@ export default function CaregiverDashboard() {
                   <div className="flex justify-between items-center text-sm font-black text-slate-900 pt-1.5 border-t border-slate-200/70">
                     <span>Your Estimated Payout</span>
                     <span className="text-emerald-600 text-base font-black">
-                      {formatCurrency(pendingAlertBooking.caregiverPayout ?? Number(((pendingAlertBooking.totalAmount || 0) * 0.88).toFixed(2)))} USD
+                      {formatCurrency(pendingAlertBooking.caregiverPayout ?? Number(((pendingAlertBooking.totalAmount || 0) * 0.88).toFixed(2)))} EUR
                     </span>
                   </div>
                 </div>

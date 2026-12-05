@@ -100,7 +100,7 @@ export async function POST(req: NextRequest) {
 
       const paymentIntent = await stripe.paymentIntents.create({
         amount: split.totalCents,
-        currency: "usd",
+        currency: "eur",
         payment_method_types: ["card"],
         transfer_group: booking.id,
         description: `DomiCare Booking: ${serviceName} (${booking.id.slice(0, 8)})`,
@@ -129,7 +129,7 @@ export async function POST(req: NextRequest) {
         total_amount: split.totalAmountUSD,
         platform_fee: split.platformFeeUSD,
         caregiver_payout: split.caregiverPayoutUSD,
-        currency: "USD",
+        currency: "EUR",
         updated_at: new Date().toISOString(),
       })
       .eq("id", booking.id);
@@ -138,7 +138,10 @@ export async function POST(req: NextRequest) {
       clientSecret,
       paymentIntentId,
       isSandbox: false,
-      currency: "usd",
+      currency: "eur",
+      totalAmountEUR: split.totalAmountEUR,
+      platformFeeEUR: split.platformFeeEUR,
+      caregiverPayoutEUR: split.caregiverPayoutEUR,
       totalAmountUSD: split.totalAmountUSD,
       platformFeeUSD: split.platformFeeUSD,
       caregiverPayoutUSD: split.caregiverPayoutUSD,

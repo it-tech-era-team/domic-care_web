@@ -48,7 +48,7 @@ export async function GET(
     }
 
     return NextResponse.json({
-      currency: "USD",
+      currency: "EUR",
       caregiver: profile,
       connectAccount: connectAccount || { onboarding_status: "not_started", payouts_enabled: false },
       summary: Array.isArray(summaryRows) ? summaryRows[0] : summaryRows,

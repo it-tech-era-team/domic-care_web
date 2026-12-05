@@ -10,8 +10,8 @@ import {
 
 test("Phase 3 Suite 1 — Integer-Cents Commission & Fee Policy", () => {
   const cgBears = calculateBookingSplitCents(15000, 465, "caregiver_bears");
-  assert.equal(cgBears.platformFeeCents, 1800); // 12% of $150.00
-  assert.equal(cgBears.caregiverNetCents, 12735); // $150 - $18 - $4.65 = $127.35
+  assert.equal(cgBears.platformFeeCents, 1800); // 12% of €150.00
+  assert.equal(cgBears.caregiverNetCents, 12735); // €150 - €18 - €4.65 = €127.35
 
   const platAbsorbs = calculateBookingSplitCents(15000, 465, "platform_absorbs");
   assert.equal(platAbsorbs.platformFeeCents, 1800);
@@ -42,7 +42,7 @@ test("Phase 3 Suite 2 — Stripe Webhook Signature Verification & Tamper Rejecti
 });
 
 test("Phase 3 Suite 3 — Minimum Payout Threshold & Failure Retry Rules", () => {
-  assert.equal(DEFAULT_MINIMUM_PAYOUT_CENTS, 5000); // $50.00 minimum
+  assert.equal(DEFAULT_MINIMUM_PAYOUT_CENTS, 5000); // €50.00 minimum
 
   const closedBank = mapStripePayoutFailure("account_closed");
   assert.equal(closedBank.isRetryable, false);
@@ -58,7 +58,7 @@ test("Phase 3 Suite 3 — Minimum Payout Threshold & Failure Retry Rules", () =>
   assert.equal(restricted.requiresBankUpdate, true);
 });
 
-test("Phase 3 Suite 4 — Connect Account Status Transitions (Global, USD)", () => {
+test("Phase 3 Suite 4 — Connect Account Status Transitions (Global, EUR)", () => {
   const pending = mapStripeAccountStatus({
     id: "acct_1",
     object: "account",
@@ -75,14 +75,14 @@ test("Phase 3 Suite 4 — Connect Account Status Transitions (Global, USD)", () 
     id: "acct_2",
     object: "account",
     type: "express",
-    country: "CA",
-    default_currency: "usd",
+    country: "DE",
+    default_currency: "eur",
     details_submitted: true,
     payouts_enabled: true,
     charges_enabled: true,
     requirements: { currently_due: [], eventually_due: [], disabled_reason: null },
   } as any);
   assert.equal(verified.onboardingStatus, "verified");
-  assert.equal(verified.country, "CA");
-  assert.equal(verified.defaultCurrency, "usd");
+  assert.equal(verified.country, "DE");
+  assert.equal(verified.defaultCurrency, "eur");
 });

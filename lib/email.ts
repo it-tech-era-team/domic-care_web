@@ -347,12 +347,12 @@ export async function sendClientPaymentReceiptEmail({
     </table>
 
     <div style="font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.8px; color: #64748b; margin-top: 22px; margin-bottom: 10px;">
-      Payment Summary (USD)
+      Payment Summary (EUR)
     </div>
     <table width="100%" cellpadding="0" cellspacing="0" style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 16px; margin: 18px 0;">
       <tr>
         <td style="padding: 5px 12px; color: #475569; font-size: 13.5px;">Care Service Total:</td>
-        <td style="padding: 5px 12px; text-align: right; font-weight: 600; font-size: 13.5px;">$${Number(totalAmount).toFixed(2)}</td>
+        <td style="padding: 5px 12px; text-align: right; font-weight: 600; font-size: 13.5px;">€${Number(totalAmount).toFixed(2)}</td>
       </tr>
       <tr>
         <td style="padding: 5px 12px; color: #475569; font-size: 13.5px;">Platform Protection & Escrow:</td>
@@ -360,7 +360,7 @@ export async function sendClientPaymentReceiptEmail({
       </tr>
       <tr style="border-top: 1px solid #e2e8f0;">
         <td style="padding: 10px 12px 5px; color: #0f172a; font-weight: 800; font-size: 15px;">Total Paid:</td>
-        <td style="padding: 10px 12px 5px; text-align: right; color: #2563eb; font-weight: 800; font-size: 17px;">$${Number(totalAmount).toFixed(2)} USD</td>
+        <td style="padding: 10px 12px 5px; text-align: right; color: #2563eb; font-weight: 800; font-size: 17px;">€${Number(totalAmount).toFixed(2)} EUR</td>
       </tr>
     </table>
 
@@ -446,7 +446,7 @@ export async function sendCaregiverPaymentReceivedEmail({
     <table width="100%" cellpadding="0" cellspacing="0" style="background-color: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 12px; padding: 14px 16px; margin: 18px 0;">
       <tr>
         <td style="padding: 5px 12px; color: #065f46; font-size: 13.5px;">Your Payout:</td>
-        <td style="padding: 5px 12px; text-align: right; color: #047857; font-weight: 800; font-size: 16px;">$${Number(caregiverPayout).toFixed(2)} USD</td>
+        <td style="padding: 5px 12px; text-align: right; color: #047857; font-weight: 800; font-size: 16px;">€${Number(caregiverPayout).toFixed(2)} EUR</td>
       </tr>
       <tr>
         <td style="padding: 5px 12px; color: #047857; font-size: 12px;">Escrow Status:</td>
@@ -529,7 +529,7 @@ export async function sendBookingRequestReceivedToCaregiverEmail({
       </tr>
       <tr>
         <td style="padding: 9px 10px; border-bottom: 1px solid #f1f5f9; font-size: 13.5px; color: #64748b; font-weight: 600;">Estimated Payout</td>
-        <td style="padding: 9px 10px; border-bottom: 1px solid #f1f5f9; font-size: 13.5px; color: #059669; font-weight: 800;">$${Number(estimatedPayout).toFixed(2)} USD</td>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #f1f5f9; font-size: 13.5px; color: #059669; font-weight: 800;">€${Number(estimatedPayout).toFixed(2)} EUR</td>
       </tr>
       ${notes ? `<tr>
         <td style="padding: 9px 10px; border-bottom: 1px solid #f1f5f9; font-size: 13.5px; color: #64748b; font-weight: 600;">Care Notes</td>
@@ -610,7 +610,7 @@ export async function sendBookingRequestConfirmationToFamilyEmail({
       </tr>
       <tr>
         <td style="padding: 9px 10px; border-bottom: 1px solid #f1f5f9; font-size: 13.5px; color: #64748b; font-weight: 600;">Estimated Total</td>
-        <td style="padding: 9px 10px; border-bottom: 1px solid #f1f5f9; font-size: 13.5px; color: #2563eb; font-weight: 800;">$${Number(totalAmount).toFixed(2)} USD</td>
+        <td style="padding: 9px 10px; border-bottom: 1px solid #f1f5f9; font-size: 13.5px; color: #2563eb; font-weight: 800;">€${Number(totalAmount).toFixed(2)} EUR</td>
       </tr>
     </table>
 
@@ -661,12 +661,12 @@ export async function sendBookingAcceptedByCaregiverEmail({
   const contentHtml = `
     <div class="greeting">Good News! ${caregiverName} Accepted Your Request ✅</div>
     <p style="font-size: 14px; color: #475569; margin: 0 0 16px;">
-      Hello <strong>${userName}</strong>, <strong>${caregiverName}</strong> has accepted your care request for <strong>${serviceName}</strong> on <strong>${appointmentDateTime}</strong>. Please complete payment of <strong>$${Number(totalAmount).toFixed(2)} USD</strong> to lock in your appointment.
+      Hello <strong>${userName}</strong>, <strong>${caregiverName}</strong> has accepted your care request for <strong>${serviceName}</strong> on <strong>${appointmentDateTime}</strong>. Please complete payment of <strong>€${Number(totalAmount).toFixed(2)} EUR</strong> to lock in your appointment.
     </p>
 
     <div class="callout-box">
       <div style="font-weight: 700; color: #1e40af; margin-bottom: 4px; font-size: 13.5px;">Booking #${bookingId.slice(0, 8).toUpperCase()} • ${location}</div>
-      <div style="font-size: 13px; color: #475569;">Total Due: <strong>$${Number(totalAmount).toFixed(2)} USD</strong> (Protected by DomicCare Escrow)</div>
+      <div style="font-size: 13px; color: #475569;">Total Due: <strong>€${Number(totalAmount).toFixed(2)} EUR</strong> (Protected by DomicCare Escrow)</div>
     </div>
 
     <div style="text-align: center; margin: 26px 0 10px;">

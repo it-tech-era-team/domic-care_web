@@ -61,7 +61,7 @@ export async function GET(req: NextRequest) {
         paymentStatus: b.payment_status,
         paymentIntentId: b.payment_intent_id,
         totalAmount: Number(b.total_amount || 0),
-        currency: "USD",
+        currency: "EUR",
         completionRequestedAt: b.completion_requested_at,
         familyApprovedAt: b.family_approved_at,
         familyDisputeReason: b.family_dispute_reason,
@@ -70,13 +70,14 @@ export async function GET(req: NextRequest) {
       };
     });
 
-    const totalPaidUSD = items
+    const totalPaidEUR = items
       .filter((i) => i.paymentStatus !== "refunded" && i.paymentStatus !== "failed")
       .reduce((acc, i) => acc + i.totalAmount, 0);
 
     return NextResponse.json({
-      currency: "USD",
-      totalPaidUSD: Number(totalPaidUSD.toFixed(2)),
+      currency: "EUR",
+      totalPaidEUR: Number(totalPaidEUR.toFixed(2)),
+      totalPaidUSD: Number(totalPaidEUR.toFixed(2)),
       pendingApprovalsCount: items.filter((i) => i.needsCompletionApproval).length,
       payments: items,
     });

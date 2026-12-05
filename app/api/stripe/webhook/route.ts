@@ -208,7 +208,7 @@ export async function POST(req: NextRequest) {
 
             await notifyAdminsFinancialAlert(
               "Stripe Dispute Created",
-              `Dispute ${dispute.id} ($${(dispute.amount / 100).toFixed(2)}) opened on booking ${earning.booking_id}.`
+              `Dispute ${dispute.id} (€${(dispute.amount / 100).toFixed(2)}) opened on booking ${earning.booking_id}.`
             );
           }
         }

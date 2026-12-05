@@ -188,7 +188,7 @@ export default function UserDashboard() {
                 </div>
                 <p className="text-xs text-slate-600 font-medium">
                   Did <span className="font-bold text-slate-900">{completionApprovals[0].caregiverFullName}</span> complete{' '}
-                  <span className="font-bold text-slate-900">{completionApprovals[0].serviceName}</span>? Approve to release ${(completionApprovals[0].totalAmount || 0).toFixed(2)} USD.
+                  <span className="font-bold text-slate-900">{completionApprovals[0].serviceName}</span>? Approve to release €{(completionApprovals[0].totalAmount || 0).toFixed(2)} EUR.
                 </p>
               </div>
             </div>
@@ -237,7 +237,7 @@ export default function UserDashboard() {
                   </span>
                 </div>
                 <p className="text-xs text-slate-600 font-medium break-words">
-                  Caregiver <span className="font-bold text-slate-900">{pendingPaymentBookings[0].caregiverFullName}</span> has accepted your request. Complete payment of ${(pendingPaymentBookings[0].totalAmount || 0).toFixed(2)} USD to confirm or cancel if plans changed.
+                  Caregiver <span className="font-bold text-slate-900">{pendingPaymentBookings[0].caregiverFullName}</span> has accepted your request. Complete payment of €{(pendingPaymentBookings[0].totalAmount || 0).toFixed(2)} EUR to confirm or cancel if plans changed.
                 </p>
               </div>
             </div>
@@ -254,7 +254,7 @@ export default function UserDashboard() {
                 className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-extrabold text-xs shadow-md shadow-blue-500/20 transition cursor-pointer flex items-center justify-center gap-1.5"
               >
                 <CreditCard className="h-4 w-4 shrink-0" />
-                <span>Pay Now (${(pendingPaymentBookings[0].totalAmount || 0).toFixed(2)})</span>
+                <span>Pay Now (€{(pendingPaymentBookings[0].totalAmount || 0).toFixed(2)})</span>
               </button>
             </div>
           </div>
@@ -689,7 +689,7 @@ export default function UserDashboard() {
                 <div className="flex justify-between items-center text-sm font-black text-slate-900 border-t border-slate-200/70 pt-2.5">
                   <span>Total Due</span>
                   <span className="text-blue-600 text-base font-black">
-                    ${(pendingPopupBooking.totalAmount || 0).toFixed(2)} USD
+                    €{(pendingPopupBooking.totalAmount || 0).toFixed(2)} EUR
                   </span>
                 </div>
               </div>

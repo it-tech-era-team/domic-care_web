@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
-  DollarSign,
+  Euro,
   TrendingUp,
   Users,
   AlertTriangle,
@@ -18,7 +18,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 
-const fmtCents = (cents: number) => `$${((cents || 0) / 100).toFixed(2)}`;
+const fmtCents = (cents: number) => `€${((cents || 0) / 100).toFixed(2)}`;
 
 const statusBadge = (status: string) => {
   const s = (status || '').toLowerCase();
@@ -46,7 +46,7 @@ export default function AdminWalletPage() {
   const [statusFilter, setStatusFilter] = useState('all');
 
   const [feePolicy, setFeePolicy] = useState<'caregiver_bears' | 'platform_absorbs'>('caregiver_bears');
-  const [minPayoutUSD, setMinPayoutUSD] = useState('50');
+  const [minPayoutEUR, setMinPayoutEUR] = useState('50');
   const [savingPolicy, setSavingPolicy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -86,7 +86,7 @@ export default function AdminWalletPage() {
       setData(json);
       if (json.policy) {
         setFeePolicy(json.policy.stripe_fee_policy || 'caregiver_bears');
-        setMinPayoutUSD(String(Math.round((json.policy.minimum_payout_cents || 5000) / 100)));
+        setMinPayoutEUR(String(Math.round((json.policy.minimum_payout_cents || 5000) / 100)));
       }
     } catch (err: any) {
       setError(err?.message || 'Could not load admin wallet');
@@ -107,7 +107,7 @@ export default function AdminWalletPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           stripe_fee_policy: feePolicy,
-          minimum_payout_cents: Math.max(100, Math.round(Number(minPayoutUSD || 50) * 100)),
+          minimum_payout_cents: Math.max(100, Math.round(Number(minPayoutEUR || 50) * 100)),
         }),
       });
       if (res.ok) {
@@ -197,7 +197,7 @@ export default function AdminWalletPage() {
         <div>
           <h1 className="text-2xl font-black tracking-tight text-slate-900">Admin Marketplace Wallet</h1>
           <p className="text-sm font-medium text-slate-500">
-            Consolidated USD ledger: 12% platform commissions, Stripe Connect payouts, refunds &amp; disputes.
+            Consolidated EUR ledger: 12% platform commissions, Stripe Connect payouts, refunds &amp; disputes.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -304,12 +304,12 @@ export default function AdminWalletPage() {
             <option value="platform_absorbs">Platform Absorbs Stripe Fee</option>
           </select>
           <div className="flex items-center gap-1.5">
-            <span className="text-xs font-bold text-slate-500">Min Payout $</span>
+            <span className="text-xs font-bold text-slate-500">Min Payout €</span>
             <input
               type="number"
               min={1}
-              value={minPayoutUSD}
-              onChange={(e) => setMinPayoutUSD(e.target.value)}
+              value={minPayoutEUR}
+              onChange={(e) => setMinPayoutEUR(e.target.value)}
               className="w-20 rounded-xl border border-slate-200 px-2.5 py-2 text-xs font-bold"
             />
           </div>
@@ -450,10 +450,10 @@ export default function AdminWalletPage() {
                     <td className="py-2.5 pr-3 font-bold">#{b.id.slice(0, 8)}</td>
                     <td className="py-2.5 pr-3">{fam || 'Family'}</td>
                     <td className="py-2.5 pr-3">{cg || 'Caregiver'}</td>
-                    <td className="py-2.5 pr-3 font-bold">${Number(b.total_amount || 0).toFixed(2)}</td>
-                    <td className="py-2.5 pr-3 text-blue-700 font-semibold">${Number(b.platform_fee || 0).toFixed(2)}</td>
-                    <td className="py-2.5 pr-3 text-rose-600 font-semibold">${Number(b.stripe_fee || 0).toFixed(2)}</td>
-                    <td className="py-2.5 pr-3 text-emerald-700 font-bold">${Number(b.caregiver_payout || 0).toFixed(2)}</td>
+                    <td className="py-2.5 pr-3 font-bold">€{Number(b.total_amount || 0).toFixed(2)}</td>
+                    <td className="py-2.5 pr-3 text-blue-700 font-semibold">€{Number(b.platform_fee || 0).toFixed(2)}</td>
+                    <td className="py-2.5 pr-3 text-rose-600 font-semibold">€{Number(b.stripe_fee || 0).toFixed(2)}</td>
+                    <td className="py-2.5 pr-3 text-emerald-700 font-bold">€{Number(b.caregiver_payout || 0).toFixed(2)}</td>
                     <td className="py-2.5 pr-3">
                       <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${statusBadge(b.status)}`}>
                         {b.status.replace(/_/g, ' ')}

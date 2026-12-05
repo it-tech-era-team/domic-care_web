@@ -17,7 +17,7 @@ export interface WalletPolicy {
   stripe_fee_policy: StripeFeePolicy;
   minimum_payout_cents: number;
   payout_schedule: "daily" | "manual";
-  currency: "usd";
+  currency: "eur";
 }
 
 export async function getWalletPolicy(): Promise<WalletPolicy> {
@@ -38,7 +38,7 @@ export async function getWalletPolicy(): Promise<WalletPolicy> {
         ? v.minimum_payout_cents
         : DEFAULT_MINIMUM_PAYOUT_CENTS,
     payout_schedule: v.payout_schedule === "manual" ? "manual" : "daily",
-    currency: "usd",
+    currency: "eur",
   };
 }
 
@@ -133,7 +133,7 @@ export async function syncCaregiverStripeAccountRecord(
 
 /**
  * Records a confirmed booking payment in caregiver_earnings and append-only ledger.
- * Uses Stripe BalanceTransaction for exact processing fee in USD cents.
+ * Uses Stripe BalanceTransaction for exact processing fee in EUR cents.
  */
 export async function recordBookingPaymentSucceeded({
   bookingId,
@@ -275,7 +275,7 @@ export async function recordBookingPaymentSucceeded({
     platform_fee: Number((split.platformFeeCents / 100).toFixed(2)),
     stripe_fee: Number((split.stripeFeeCents / 100).toFixed(2)),
     caregiver_payout: Number((split.caregiverNetCents / 100).toFixed(2)),
-    currency: "USD",
+    currency: "EUR",
     updated_at: new Date().toISOString(),
   };
 
@@ -516,16 +516,16 @@ export async function requestOrRetryCaregiverPayout({
     retryOfPayoutId = prevPayout.id;
   }
 
-  // Check connected account available balance (prefer USD, fallback to account's primary currency e.g. EUR)
+  // Check connected account available balance (prefer EUR, fallback to account's primary currency)
   const balance = await stripe.balance.retrieve(
     {},
     { stripeAccount: connectAcc.stripe_account_id }
   );
-  const usdEntry = balance.available.find((b) => b.currency.toLowerCase() === "usd");
+  const eurEntry = balance.available.find((b) => b.currency.toLowerCase() === "eur");
   const primaryEntry =
-    usdEntry && usdEntry.amount > 0
-      ? usdEntry
-      : balance.available.find((b) => b.amount > 0) || usdEntry || balance.available[0];
+    eurEntry && eurEntry.amount > 0
+      ? eurEntry
+      : balance.available.find((b) => b.amount > 0) || eurEntry || balance.available[0];
   const payoutCurrency = (primaryEntry?.currency || SETTLEMENT_CURRENCY).toLowerCase();
   const availableAmountCents = primaryEntry?.amount ?? 0;
 
@@ -541,9 +541,9 @@ export async function requestOrRetryCaregiverPayout({
 
   if (requestedAmountCents < policy.minimum_payout_cents) {
     throw new Error(
-      `Minimum payout amount is $${(policy.minimum_payout_cents / 100).toFixed(
+      `Minimum payout amount is €${(policy.minimum_payout_cents / 100).toFixed(
         2
-      )}. Current available balance on Stripe: $${(availableAmountCents / 100).toFixed(2)}.`
+      )}. Current available balance on Stripe: €${(availableAmountCents / 100).toFixed(2)}.`
     );
   }
 
@@ -594,7 +594,7 @@ export async function requestOrRetryCaregiverPayout({
     currency: SETTLEMENT_CURRENCY,
     status: payout.status === "paid" ? "completed" : "processing",
     stripe_reference_id: payout.id,
-    description: `Bank payout initiated ($${(payout.amount / 100).toFixed(2)} USD)`,
+    description: `Bank payout initiated (€${(payout.amount / 100).toFixed(2)} EUR)`,
   });
 
   return payoutRow;
@@ -708,7 +708,7 @@ export async function upsertPayoutFromWebhook(
 
     await notifyAdminsFinancialAlert(
       "Caregiver Payout Failed",
-      `Payout ${payout.id} ($${(payout.amount / 100).toFixed(2)}) for caregiver ${caregiverId} failed: ${
+      `Payout ${payout.id} (€${(payout.amount / 100).toFixed(2)}) for caregiver ${caregiverId} failed: ${
         payout.failure_code || payout.failure_message || "unknown"
       }`
     );

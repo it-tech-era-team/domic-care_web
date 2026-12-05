@@ -13,7 +13,7 @@ import {
   Printer,
   Search,
   ExternalLink,
-  DollarSign,
+  Euro,
   TrendingUp,
   ShieldAlert,
   Loader2,
@@ -91,7 +91,7 @@ interface WalletTransaction {
   created_at: string;
 }
 
-const fmtCents = (cents: number) => `$${((cents || 0) / 100).toFixed(2)}`;
+const fmtCents = (cents: number) => `€${((cents || 0) / 100).toFixed(2)}`;
 
 const statusBadgeClass = (status: string) => {
   const s = (status || '').toLowerCase();
@@ -120,7 +120,7 @@ export default function CaregiverWalletPage() {
     availableCents: number;
     pendingCents: number;
     currency: string;
-  }>({ availableCents: 0, pendingCents: 0, currency: 'usd' });
+  }>({ availableCents: 0, pendingCents: 0, currency: 'eur' });
   const [connectAccount, setConnectAccount] = useState<ConnectAccount | null>(null);
   const [minimumPayoutCents, setMinimumPayoutCents] = useState(5000);
   const [earnings, setEarnings] = useState<EarningRow[]>([]);
@@ -363,7 +363,7 @@ export default function CaregiverWalletPage() {
 
   const liveAvailableCents = stripeLiveBalance.availableCents;
   const livePendingCents = stripeLiveBalance.pendingCents;
-  const liveCurrency = stripeLiveBalance.currency || 'usd';
+  const liveCurrency = stripeLiveBalance.currency || 'eur';
 
   const canManualPayout =
     Boolean(connectAccount?.payouts_enabled) &&
@@ -389,7 +389,7 @@ export default function CaregiverWalletPage() {
         <div>
           <h1 className="text-2xl font-black tracking-tight text-slate-900">Caregiver Wallet</h1>
           <p className="text-sm font-medium text-slate-500">
-            Manage Stripe Connect payouts, booking earnings (USD), 12% commission &amp; Stripe fee receipts.
+            Manage Stripe Connect payouts, booking earnings (EUR), 12% commission &amp; Stripe fee receipts.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -476,7 +476,7 @@ export default function CaregiverWalletPage() {
               </div>
               <p className="mt-1 text-xs font-medium text-slate-500">
                 {connectAccount?.payouts_enabled
-                  ? 'Your bank account is verified and automatic daily payouts are enabled (USD).'
+                  ? 'Your bank account is verified and automatic daily payouts are enabled (EUR).'
                   : 'Connect and verify your bank account securely via Stripe-hosted onboarding to receive payouts.'}
               </p>
               {connectAccount?.requirements_currently_due && connectAccount.requirements_currently_due.length > 0 && (
@@ -519,7 +519,7 @@ export default function CaregiverWalletPage() {
       {/* 6 Summary Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         {[
-          { label: 'Total Earnings', value: fmtCents(summary?.total_earnings_cents || 0), icon: DollarSign, tone: 'text-emerald-600 bg-emerald-50' },
+          { label: 'Total Earnings', value: fmtCents(summary?.total_earnings_cents || 0), icon: Euro, tone: 'text-emerald-600 bg-emerald-50' },
           { label: 'Available Balance', value: fmtCents(liveAvailableCents), icon: Wallet, tone: 'text-blue-600 bg-blue-50' },
           { label: 'Pending Earnings', value: fmtCents(summary?.pending_earnings_cents || 0), icon: Clock, tone: 'text-amber-600 bg-amber-50' },
           {
@@ -765,7 +765,7 @@ export default function CaregiverWalletPage() {
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-lg font-black text-slate-900">{receiptData.issuer}</h3>
-                <p className="text-[11px] font-bold text-slate-400">Booking #{receiptData.bookingId.slice(0, 8)} • Currency: USD</p>
+                <p className="text-[11px] font-bold text-slate-400">Booking #{receiptData.bookingId.slice(0, 8)} • Currency: EUR</p>
               </div>
               <button onClick={() => setReceiptData(null)} className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100">
                 <X className="h-5 w-5" />

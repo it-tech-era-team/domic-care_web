@@ -8,14 +8,14 @@ import {
   mapStripePayoutFailure,
 } from "../lib/stripe.ts";
 
-test("calculateBookingSplitCents: caregiver_bears deducts 12% commission + exact Stripe fee in USD cents", () => {
+test("calculateBookingSplitCents: caregiver_bears deducts 12% commission + exact Stripe fee in EUR cents", () => {
   const split = calculateBookingSplitCents(10000, 320, "caregiver_bears");
   assert.equal(split.grossAmountCents, 10000);
   assert.equal(split.platformFeeCents, 1200);
   assert.equal(split.stripeFeeCents, 320);
   assert.equal(split.caregiverNetCents, 8480);
   assert.equal(split.feeBearer, "caregiver");
-  assert.equal(split.currency, "usd");
+  assert.equal(split.currency, "eur");
 });
 
 test("calculateBookingSplitCents: platform_absorbs does not deduct Stripe fee from caregiver", () => {
@@ -33,11 +33,11 @@ test("calculateBookingSplitCents: handles odd cents without negative net or floa
   assert.equal(split.caregiverNetCents, 2806); // 3333 - 400 - 127
 });
 
-test("calculateBookingSplit: backward-compatible USD split uses exact integer cents", () => {
+test("calculateBookingSplit: backward-compatible EUR split uses exact integer cents", () => {
   const legacy = calculateBookingSplit(100);
-  assert.equal(legacy.totalAmountUSD, 100);
-  assert.equal(legacy.platformFeeUSD, 12);
-  assert.equal(legacy.caregiverPayoutUSD, 88);
+  assert.equal(legacy.totalAmountEUR, 100);
+  assert.equal(legacy.platformFeeEUR, 12);
+  assert.equal(legacy.caregiverPayoutEUR, 88);
   assert.equal(legacy.totalCents, 10000);
 });
 
@@ -47,8 +47,8 @@ test("mapStripeAccountStatus: maps all Connect verification states accurately", 
       id: "acct_test",
       object: "account",
       type: "express",
-      country: "US",
-      default_currency: "usd",
+      country: "DE",
+      default_currency: "eur",
       charges_enabled: false,
       payouts_enabled: false,
       details_submitted: false,

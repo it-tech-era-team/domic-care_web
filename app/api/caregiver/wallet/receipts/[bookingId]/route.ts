@@ -91,7 +91,7 @@ export async function GET(
         caregiverName: cgUser?.full_name || "Caregiver",
         paymentDate: earning?.created_at || booking.start_date,
         familyApprovedAt: booking.family_approved_at,
-        currency: "USD",
+        currency: "EUR",
         grossAmountCents: earning?.gross_amount_cents ?? Math.round(Number(booking.total_amount || 0) * 100),
         platformFeeCents: earning?.platform_fee_cents ?? Math.round(Number(booking.platform_fee || 0) * 100),
         stripeFeeCents: earning?.stripe_fee_cents ?? Math.round(Number(booking.stripe_fee || 0) * 100),

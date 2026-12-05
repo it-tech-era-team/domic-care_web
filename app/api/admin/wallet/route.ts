@@ -135,7 +135,7 @@ export async function GET(req: NextRequest) {
     });
 
     return NextResponse.json({
-      currency: "USD",
+      currency: "EUR",
       policy,
       overview: {
         totalBookingRevenueCents,

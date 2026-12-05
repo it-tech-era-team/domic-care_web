@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { ArrowLeft, Loader2, AlertTriangle } from 'lucide-react';
 
-const fmtCents = (cents: number) => `$${((cents || 0) / 100).toFixed(2)}`;
+const fmtCents = (cents: number) => `€${((cents || 0) / 100).toFixed(2)}`;
 
 export default function AdminCaregiverWalletDetailPage() {
   const params = useParams<{ id: string }>();

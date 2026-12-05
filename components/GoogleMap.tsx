@@ -187,7 +187,7 @@ export default function GoogleMap({
               ${popupAvatarHtml}
               <div>
                 <b style="font-size: 13px; color: #0f172a; display: block; line-height: 1.2; font-weight: 800;">${cg.fullName}</b>
-                <span style="font-size: 11.5px; color: #2563eb; font-weight: 800;">$${cg.hourlyRate}/hr</span>
+                <span style="font-size: 11.5px; color: #2563eb; font-weight: 800;">€${cg.hourlyRate}/hr</span>
               </div>
             </div>
             <div style="font-size: 11px; color: #475569; margin-bottom: 10px; font-weight: 600; display: flex; align-items: center; gap: 4px;">

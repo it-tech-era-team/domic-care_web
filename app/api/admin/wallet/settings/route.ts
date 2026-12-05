@@ -29,7 +29,7 @@ export async function PATCH(req: NextRequest) {
         body.payout_schedule === "manual" || body.payout_schedule === "daily"
           ? body.payout_schedule
           : current.payout_schedule,
-      currency: "usd",
+      currency: "eur",
     };
 
     const supabase = createServerSupabaseClient();

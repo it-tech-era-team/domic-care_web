@@ -366,7 +366,7 @@ export default function CaregiverProfilePage() {
   const validateCurrentStep = (targetStep: number): string | null => {
     if (targetStep === 1) {
       if (isNaN(Number(hourlyRate)) || Number(hourlyRate) <= 0) {
-        return 'Please enter a valid hourly rate greater than $0.';
+        return 'Please enter a valid hourly rate greater than €0.';
       }
       if (selectedServices.length === 0) {
         return 'Please select at least one care service.';
@@ -801,7 +801,7 @@ export default function CaregiverProfilePage() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div className="space-y-1.5">
-                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">Hourly Rate ($ USD) *</label>
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">Hourly Rate (€ EUR) *</label>
                     <input
                       type="number"
                       min="5"
@@ -1084,7 +1084,7 @@ export default function CaregiverProfilePage() {
 
                 <div className="space-y-1.5">
                   <label htmlFor="rate" className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-                    Hourly Rate ($ USD) <span className="text-red-500 font-black">*</span>
+                    Hourly Rate (€ EUR) <span className="text-red-500 font-black">*</span>
                   </label>
                   <input
                     type="number"
@@ -1096,7 +1096,7 @@ export default function CaregiverProfilePage() {
                     onChange={(e) => setHourlyRate(Number(e.target.value))}
                     className="w-full rounded-2xl border border-slate-300 bg-slate-50 px-3.5 py-3 text-xs sm:text-sm font-semibold text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none transition-all"
                   />
-                  <p className="text-[11px] text-slate-400 font-medium">Standard baseline rate per hour in USD ($).</p>
+                  <p className="text-[11px] text-slate-400 font-medium">Standard baseline rate per hour in EUR (€).</p>
                 </div>
 
                 <div className="space-y-2">

@@ -38,7 +38,7 @@ export default function FamilyPaymentsPage() {
   const { approveJobCompletion, reportJobIssue } = useCareConnect();
   const [loading, setLoading] = useState(true);
   const [payments, setPayments] = useState<FamilyPaymentItem[]>([]);
-  const [totalPaidUSD, setTotalPaidUSD] = useState(0);
+  const [totalPaidEUR, setTotalPaidEUR] = useState(0);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [issueBookingId, setIssueBookingId] = useState<string | null>(null);
   const [issueReason, setIssueReason] = useState('');
@@ -51,7 +51,7 @@ export default function FamilyPaymentsPage() {
       const data = await res.json();
       if (res.ok) {
         setPayments(data.payments || []);
-        setTotalPaidUSD(data.totalPaidUSD || 0);
+        setTotalPaidEUR(data.totalPaidEUR ?? data.totalPaidUSD ?? 0);
       }
     } finally {
       setLoading(false);
@@ -102,8 +102,8 @@ export default function FamilyPaymentsPage() {
           </p>
         </div>
         <div className="rounded-2xl border border-blue-200 bg-blue-50 px-5 py-3 text-right">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-blue-600">Total Paid (USD)</p>
-          <p className="text-xl font-black text-blue-900">{formatCurrency(totalPaidUSD)}</p>
+          <p className="text-[11px] font-bold uppercase tracking-wider text-blue-600">Total Paid (EUR)</p>
+          <p className="text-xl font-black text-blue-900">{formatCurrency(totalPaidEUR)}</p>
         </div>
       </div>
 
@@ -257,7 +257,7 @@ export default function FamilyPaymentsPage() {
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-base font-black text-slate-900">DomiCare Family Payment Receipt</h3>
-                <p className="text-[11px] font-bold text-slate-400">Booking #{selectedReceipt.bookingId.slice(0, 8)} • USD</p>
+                <p className="text-[11px] font-bold text-slate-400">Booking #{selectedReceipt.bookingId.slice(0, 8)} • EUR</p>
               </div>
               <button onClick={() => setSelectedReceipt(null)} className="text-slate-400 hover:text-slate-600">
                 <X className="h-5 w-5" />

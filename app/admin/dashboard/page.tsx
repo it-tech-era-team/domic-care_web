@@ -4,7 +4,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import Link from 'next/link';
 import { useCareConnect, CaregiverProfile } from '@/context/useCareConnect';
 import {
-  Users, Stethoscope, Calendar, DollarSign,
+  Users, Stethoscope, Calendar, Euro,
   Check, X, Eye, Clock, Activity, AlertCircle,
   FileText, ArrowRight,
   FolderCheck, Sparkles, UserCheck, Loader2
@@ -263,14 +263,14 @@ export default function AdminDashboard() {
         <div className="bg-white rounded-3xl border border-slate-200 p-6 text-slate-900 shadow-xs hover:border-emerald-300 hover:shadow-md transition-all flex flex-col justify-between min-h-[145px]">
           <div className="flex items-center justify-between">
             <div className="h-12 w-12 rounded-2xl bg-emerald-50 text-emerald-600 border border-emerald-100 flex items-center justify-center font-bold shadow-2xs">
-              <DollarSign className="h-5.5 w-5.5" />
+              <Euro className="h-5.5 w-5.5" />
             </div>
             <span className="rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 px-3 py-1 text-[10px] font-extrabold uppercase tracking-wider">
               {completedBookingsCount} Completed
             </span>
           </div>
           <div className="mt-4">
-            <h2 className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight">${totalRevenue.toFixed(2)}</h2>
+            <h2 className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight">€{totalRevenue.toFixed(2)}</h2>
             <p className="mt-1 text-[10px] font-black uppercase tracking-widest text-slate-500">COMM. REVENUE (12%)</p>
           </div>
         </div>
