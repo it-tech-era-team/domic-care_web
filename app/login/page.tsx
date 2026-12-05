@@ -338,18 +338,6 @@ function LoginForm() {
                   <span>Continue with Google</span>
                 </a>
 
-                {/* Resend confirmation email helper */}
-                <div className="text-center pt-2">
-                  <button
-                    type="button"
-                    onClick={handleResendConfirmation}
-                    disabled={isResendLoading}
-                    className="text-xs font-semibold text-slate-500 hover:text-blue-600 transition-colors"
-                  >
-                    {isResendLoading ? 'Resending...' : "Didn't receive confirmation email? Resend"}
-                  </button>
-                </div>
-
                 <div className="text-center pt-3 border-t border-slate-100">
                   <span className="text-xs text-slate-500 font-medium">
                     New to Domic Care?{' '}

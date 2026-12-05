@@ -25,14 +25,17 @@ export function setAuthCookies(
   accessToken: string,
   refreshToken: string,
   role: string,
-  expiresIn: number = 3600 * 24 * 7
+  expiresIn: number = 3600 * 24 * 7,
+  domain?: string
 ) {
+  const domainOpt = domain ? { domain } : {};
   response.cookies.set("token", accessToken, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/",
     maxAge: expiresIn,
+    ...domainOpt,
   });
 
   response.cookies.set("refresh_token", refreshToken, {
@@ -41,6 +44,7 @@ export function setAuthCookies(
     sameSite: "lax",
     path: "/",
     maxAge: 3600 * 24 * 30, // 30 days
+    ...domainOpt,
   });
 
   response.cookies.set("user_role", role, {
@@ -49,6 +53,7 @@ export function setAuthCookies(
     sameSite: "lax",
     path: "/",
     maxAge: 3600 * 24 * 30,
+    ...domainOpt,
   });
 }
 

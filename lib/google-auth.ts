@@ -17,27 +17,36 @@ export function createPkceSupabaseClient(req: NextRequest, cookieJar?: Record<st
   const memoryStore: Record<string, string> = {};
   const existingVerifier = req.cookies.get(OAUTH_PKCE_COOKIE)?.value;
   if (existingVerifier) {
-    memoryStore["domiccare-auth-token-code-verifier"] = existingVerifier;
+    try {
+      const parsed = JSON.parse(existingVerifier);
+      if (parsed && typeof parsed === "object") {
+        Object.assign(memoryStore, parsed);
+      } else {
+        memoryStore["domiccare-auth-token-code-verifier"] = existingVerifier;
+      }
+    } catch {
+      memoryStore["domiccare-auth-token-code-verifier"] = existingVerifier;
+    }
   }
+
+  const pkceMap: Record<string, string> = {};
 
   return createClient(url, key, {
     auth: {
       flowType: "pkce",
       autoRefreshToken: false,
-      persistSession: false,
+      persistSession: true,
       detectSessionInUrl: false,
       storageKey: "domiccare-auth-token",
       storage: {
         getItem: (k: string) => {
-          if (k.includes("code-verifier")) {
-            return memoryStore["domiccare-auth-token-code-verifier"] ?? existingVerifier ?? null;
-          }
           return memoryStore[k] ?? null;
         },
         setItem: (k: string, value: string) => {
           memoryStore[k] = value;
           if (k.includes("code-verifier") && cookieJar) {
-            cookieJar[OAUTH_PKCE_COOKIE] = value;
+            pkceMap[k] = value;
+            cookieJar[OAUTH_PKCE_COOKIE] = JSON.stringify(pkceMap);
           }
         },
         removeItem: (k: string) => {
@@ -127,24 +136,50 @@ export function getDashboardPathForRole(role: string): string {
   return "/user/dashboard";
 }
 
-export function applyPkceCookie(res: NextResponse, cookieJar: Record<string, string>, role?: string) {
+export function getPublicOrigin(req: NextRequest): string {
+  const fwdHost = req.headers.get("x-forwarded-host") || req.headers.get("host") || "";
+  const fwdProto = req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() || (fwdHost.includes("localhost") || fwdHost.includes("127.0.0.1") ? "http" : "https");
+
+  if (fwdHost && !fwdHost.startsWith("localhost") && !fwdHost.startsWith("127.0.0.1")) {
+    return `${fwdProto}://${fwdHost}`;
+  }
+
+  if (process.env.NODE_ENV === "production") {
+    return (process.env.NEXT_PUBLIC_APP_URL || "https://domiccare.com").replace(/\/$/, "");
+  }
+
+  return req.nextUrl.origin || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+}
+
+export function getCookieDomain(req: NextRequest): string | undefined {
+  const host = (req.headers.get("x-forwarded-host") || req.headers.get("host") || "").split(":")[0].toLowerCase();
+  if (host === "domiccare.com" || host.endsWith(".domiccare.com")) {
+    return ".domiccare.com";
+  }
+  return undefined;
+}
+
+export function applyPkceCookie(
+  res: NextResponse,
+  cookieJar: Record<string, string>,
+  role?: string,
+  req?: NextRequest
+) {
   const isProd = process.env.NODE_ENV === "production";
+  const domain = req ? getCookieDomain(req) : undefined;
+  const baseOpts = {
+    httpOnly: true,
+    secure: isProd,
+    sameSite: "lax" as const,
+    path: "/",
+    maxAge: 600,
+    ...(domain ? { domain } : {}),
+  };
+
   if (cookieJar[OAUTH_PKCE_COOKIE]) {
-    res.cookies.set(OAUTH_PKCE_COOKIE, cookieJar[OAUTH_PKCE_COOKIE], {
-      httpOnly: true,
-      secure: isProd,
-      sameSite: "lax",
-      path: "/",
-      maxAge: 600,
-    });
+    res.cookies.set(OAUTH_PKCE_COOKIE, cookieJar[OAUTH_PKCE_COOKIE], baseOpts);
   }
   if (role === "caregiver" || role === "user") {
-    res.cookies.set(OAUTH_ROLE_COOKIE, role, {
-      httpOnly: true,
-      secure: isProd,
-      sameSite: "lax",
-      path: "/",
-      maxAge: 600,
-    });
+    res.cookies.set(OAUTH_ROLE_COOKIE, role, baseOpts);
   }
 }

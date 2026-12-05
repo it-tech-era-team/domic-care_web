@@ -4,12 +4,15 @@ import {
   createPkceSupabaseClient,
   ensureProfileForOAuthUser,
   getDashboardPathForRole,
+  getPublicOrigin,
+  getCookieDomain,
   OAUTH_PKCE_COOKIE,
   OAUTH_ROLE_COOKIE,
 } from "@/lib/google-auth";
 
 export async function GET(req: NextRequest) {
-  const origin = req.nextUrl.origin || process.env.NEXT_PUBLIC_APP_URL || "https://domiccare.com";
+  const origin = getPublicOrigin(req);
+  const cookieDomain = getCookieDomain(req);
   const code = req.nextUrl.searchParams.get("code");
   const oauthError = req.nextUrl.searchParams.get("error_description") || req.nextUrl.searchParams.get("error");
 
@@ -43,10 +46,16 @@ export async function GET(req: NextRequest) {
       data.session.access_token,
       data.session.refresh_token || "",
       role,
-      data.session.expires_in
+      data.session.expires_in,
+      cookieDomain
     );
-    response.cookies.delete(OAUTH_PKCE_COOKIE);
-    response.cookies.delete(OAUTH_ROLE_COOKIE);
+    if (cookieDomain) {
+      response.cookies.set(OAUTH_PKCE_COOKIE, "", { maxAge: 0, path: "/", domain: cookieDomain });
+      response.cookies.set(OAUTH_ROLE_COOKIE, "", { maxAge: 0, path: "/", domain: cookieDomain });
+    } else {
+      response.cookies.delete(OAUTH_PKCE_COOKIE);
+      response.cookies.delete(OAUTH_ROLE_COOKIE);
+    }
 
     return response;
   } catch (err: any) {
