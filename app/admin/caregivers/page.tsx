@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import StructuredAddressView from "@/components/StructuredAddressView";
 
 import {
   Search,
@@ -896,10 +897,12 @@ export default function AdminCaregiversPage() {
                   </div>
 
                   <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
-                    <p className="text-xs font-bold uppercase text-slate-400">Address</p>
-                    <p className="mt-1 text-sm font-bold text-slate-800">
-                      {selectedCaregiver.address || "—"}
-                    </p>
+                    <p className="text-xs font-bold uppercase text-slate-400 mb-2">Address</p>
+                    <StructuredAddressView
+                      address={selectedCaregiver.address}
+                      city={selectedCaregiver.city}
+                      variant="detailed"
+                    />
                   </div>
 
                   <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">

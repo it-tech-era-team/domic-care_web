@@ -6,6 +6,8 @@ import { useRouter } from 'next/navigation';
 import { useCareConnect, Booking } from '@/context/useCareConnect';
 import StripePaymentModal from '@/components/StripePaymentModal';
 import { formatCurrency } from '@/lib/currency';
+import { formatBookingDateRange, formatBookingTimeRange } from '@/lib/booking-date';
+import StructuredAddressView from '@/components/StructuredAddressView';
 import {
   Calendar, Clock, Star, AlertTriangle, CheckCircle2, MapPin,
   XCircle, ChevronRight, MessageSquare, CalendarDays, X, Check, CreditCard, ShieldCheck, Loader2
@@ -159,10 +161,7 @@ export default function UserBookings() {
                       ) : null}
                     </div>
                     {b.location && (
-                      <div className="flex items-start gap-1.5 text-xs text-slate-600 font-medium">
-                        <MapPin className="h-3.5 w-3.5 text-blue-500 shrink-0 mt-0.5" />
-                        <span>{b.location}</span>
-                      </div>
+                      <StructuredAddressView address={b.location} variant="compact" />
                     )}
                     {b.notes && (
                       <p className="text-xs text-slate-600 italic font-normal bg-slate-50 p-2.5 rounded-xl border border-slate-200/80 max-w-xl">
@@ -187,11 +186,11 @@ export default function UserBookings() {
                   <div className="space-y-1 text-left md:text-right">
                     <div className="flex items-center gap-1.5 text-xs text-slate-900 font-bold">
                       <Calendar className="h-4 w-4 text-blue-600" />
-                      <span>{formatDate(b.startDate)}</span>
+                      <span>{formatBookingDateRange(b.startDate, b.endDate)}</span>
                     </div>
                     <div className="flex items-center gap-1.5 text-xs text-slate-500">
                       <Clock className="h-4 w-4 text-slate-400" />
-                      <span>{formatTime(b.startDate)} - {formatTime(b.endDate)}</span>
+                      <span>{formatBookingTimeRange(b.startDate, b.endDate)}</span>
                     </div>
                   </div>
 

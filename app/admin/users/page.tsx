@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { formatBookingDateRange, formatBookingTimeRange } from "@/lib/booking-date";
 
 import {
   Search,
@@ -690,7 +691,7 @@ export default function AdminUsersPage() {
                           <Avatar url={b.caregiverAvatar} name={b.caregiverName} size={40} />
                           <div>
                             <p className="font-bold text-slate-800">{b.serviceName} with {b.caregiverName}</p>
-                            <p className="text-xs text-slate-400">Scheduled: {formatDate(b.startDate)}</p>
+                            <p className="text-xs text-slate-400">Scheduled: {formatBookingDateRange(b.startDate, b.endDate)} • {formatBookingTimeRange(b.startDate, b.endDate)}</p>
                           </div>
                         </div>
                         <span className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-bold capitalize ${

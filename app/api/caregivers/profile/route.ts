@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { verifyRequestSession } from "@/lib/supabase-auth";
+import { geocodeAddressWithGoogle } from "@/lib/google-maps";
 
 export async function GET(req: NextRequest) {
   try {
@@ -234,54 +235,13 @@ export async function PATCH(req: NextRequest) {
       // Construct PostGIS geography point (WKT: POINT(longitude latitude))
       updates.location = `POINT(${longitude} ${latitude})`;
     } else if (address !== undefined || city !== undefined) {
-      // Multi-stage server-side geocoding: Google Geocoding -> Nominatim (address + city) -> Nominatim (city only)
       const fullQuery = [address, city].filter((v) => typeof v === "string" && v.trim()).join(", ");
       const cityQuery = typeof city === "string" ? city.trim() : "";
 
-      const tryGoogleGeocode = async (q: string): Promise<{ lat: number; lon: number } | null> => {
-        const gKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
-        if (!gKey || q.length < 2) return null;
-        try {
-          const url = new URL("https://maps.googleapis.com/maps/api/geocode/json");
-          url.searchParams.set("address", q);
-          url.searchParams.set("key", gKey);
-          const res = await fetch(url.toString());
-          if (!res.ok) return null;
-          const json = await res.json();
-          const loc = json?.results?.[0]?.geometry?.location;
-          if (typeof loc?.lat === "number" && typeof loc?.lng === "number") {
-            return { lat: loc.lat, lon: loc.lng };
-          }
-        } catch {}
-        return null;
-      };
-
-      const tryNominatimGeocode = async (q: string): Promise<{ lat: number; lon: number } | null> => {
-        if (q.length < 2) return null;
-        try {
-          const geoUrl = new URL("https://nominatim.openstreetmap.org/search");
-          geoUrl.searchParams.set("q", q);
-          geoUrl.searchParams.set("format", "json");
-          geoUrl.searchParams.set("limit", "1");
-          const geoRes = await fetch(geoUrl.toString(), {
-            headers: { "User-Agent": "DomicCare/1.0 (support@domiccare.com)" },
-          });
-          if (!geoRes.ok) return null;
-          const geoJson = await geoRes.json();
-          if (Array.isArray(geoJson) && geoJson.length > 0) {
-            const gLat = parseFloat(geoJson[0].lat);
-            const gLon = parseFloat(geoJson[0].lon);
-            if (!isNaN(gLat) && !isNaN(gLon)) return { lat: gLat, lon: gLon };
-          }
-        } catch {}
-        return null;
-      };
-
       try {
         const coords =
-          (await tryGoogleGeocode(fullQuery)) ||
-          (await tryNominatimGeocode(fullQuery)) ||
-          (cityQuery ? (await tryGoogleGeocode(cityQuery)) || (await tryNominatimGeocode(cityQuery)) : null);
+          (await geocodeAddressWithGoogle(fullQuery)) ||
+          (cityQuery ? await geocodeAddressWithGoogle(cityQuery) : null);
 
         if (coords) {
           updates.latitude = coords.lat;

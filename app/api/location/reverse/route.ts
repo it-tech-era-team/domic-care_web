@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { apiSuccess, apiError } from "@/lib/api-response";
+import { getGoogleMapsServerKey, parseGoogleAddressComponents } from "@/lib/google-maps";
 
 export const dynamic = "force-dynamic";
 
@@ -16,49 +17,44 @@ export async function GET(req: NextRequest) {
       return apiError("INVALID_PARAMS", "Both 'lat' and 'lon' query parameters are required", 400);
     }
 
-    const nominatimUrl = new URL("https://nominatim.openstreetmap.org/reverse");
-    nominatimUrl.searchParams.set("lat", lat);
-    nominatimUrl.searchParams.set("lon", lon);
-    nominatimUrl.searchParams.set("format", "json");
-    nominatimUrl.searchParams.set("addressdetails", "1");
-    nominatimUrl.searchParams.set("accept-language", lang);
-
-    const res = await fetch(nominatimUrl.toString(), {
-      headers: {
-        "User-Agent": "DomicCare/1.0 (support@domiccare.bg)",
-        "Accept-Language": lang === "bg" ? "bg,en;q=0.5" : "en,bg;q=0.5",
-      },
-    });
-
-    if (!res.ok) {
-      console.error("[GET /api/location/reverse] Nominatim error:", res.status, res.statusText);
+    const apiKey = getGoogleMapsServerKey();
+    if (!apiKey) {
       return apiError(
-        "LOCATION_SERVICE_ERROR",
-        "Could not determine location from coordinates",
-        502
+        "GOOGLE_MAPS_KEY_MISSING",
+        "Google Maps API key is not configured yet.",
+        503
       );
     }
 
+    const geocodeUrl = new URL("https://maps.googleapis.com/maps/api/geocode/json");
+    geocodeUrl.searchParams.set("latlng", `${lat},${lon}`);
+    geocodeUrl.searchParams.set("language", lang);
+    geocodeUrl.searchParams.set("key", apiKey);
+
+    const res = await fetch(geocodeUrl.toString(), { cache: "no-store" });
+    if (!res.ok) {
+      return apiError("LOCATION_SERVICE_ERROR", "Could not determine location from coordinates", 502);
+    }
+
     const data = await res.json();
-    const addr = data.address || {};
-    const city = addr.city || addr.town || addr.village || addr.municipality || addr.state || "";
-    const houseNumber = addr.house_number || "";
-    const postalCode = addr.postcode || "";
-    const country = addr.country || "";
-    const street = addr.road ? `${addr.road}${houseNumber ? " " + houseNumber : ""}` : "";
-    
-    // Format a concise clean label for the primary care area or address
-    const conciseArea = [city, country].filter(Boolean).join(", ");
-    const fullAddress = data.display_name || conciseArea;
+    const firstResult = data?.results?.[0];
+    if (!firstResult) {
+      return apiError("LOCATION_NOT_FOUND", "No address found for these coordinates", 404);
+    }
+
+    const parsed = parseGoogleAddressComponents(firstResult.address_components || []);
+    const conciseArea = parsed.area || [parsed.city, parsed.country].filter(Boolean).join(", ");
 
     return apiSuccess({
-      area: conciseArea || city,
-      city,
-      street,
-      houseNumber,
-      postalCode,
-      country,
-      displayName: fullAddress,
+      area: conciseArea || parsed.city,
+      city: parsed.city,
+      state: parsed.state,
+      street: parsed.street,
+      houseNumber: parsed.houseNumber,
+      building: parsed.building,
+      postalCode: parsed.postalCode,
+      country: parsed.country,
+      displayName: firstResult.formatted_address || conciseArea,
       latitude: parseFloat(lat),
       longitude: parseFloat(lon),
     });

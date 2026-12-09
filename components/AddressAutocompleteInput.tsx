@@ -7,9 +7,12 @@ import { getActiveLanguage } from '@/components/LanguageSettingsCard';
 export interface AddressSuggestion {
   id: string;
   displayName: string;
+  area?: string;
   city?: string;
+  state?: string;
   street?: string;
   houseNumber?: string;
+  building?: string;
   postalCode?: string;
   country?: string;
   latitude?: number;

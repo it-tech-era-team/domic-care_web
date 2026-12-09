@@ -5,6 +5,8 @@ import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { useCareConnect, Booking } from '@/context/useCareConnect';
 import { formatCurrency } from '@/lib/currency';
+import { formatBookingDateRange, formatBookingTimeRange } from '@/lib/booking-date';
+import StructuredAddressView from '@/components/StructuredAddressView';
 import {
   Calendar, Clock, Star, AlertTriangle, CheckCircle2,
   XCircle, ChevronRight, MessageSquare, ClipboardList, MapPin,
@@ -175,10 +177,7 @@ export default function CaregiverBookings() {
                     </p>
                   )}
                   {b.location && (
-                    <div className="flex items-start gap-1.5 text-xs text-slate-600 font-medium">
-                      <MapPin className="h-4 w-4 text-blue-500 shrink-0 mt-0.5" />
-                      <span><strong className="text-slate-900 font-bold">Location:</strong> {b.location}</span>
-                    </div>
+                    <StructuredAddressView address={b.location} variant="compact" />
                   )}
 
                   {/* Rating left by family */}
@@ -218,11 +217,11 @@ export default function CaregiverBookings() {
                 <div className="space-y-1 text-left md:text-right">
                   <div className="flex items-center gap-1.5 text-xs text-slate-900 font-black">
                     <Calendar className="h-4 w-4 text-blue-600" />
-                    <span>{formatDate(b.startDate)}</span>
+                    <span>{formatBookingDateRange(b.startDate, b.endDate)}</span>
                   </div>
                   <div className="flex items-center gap-1.5 text-xs text-slate-500 font-semibold">
                     <Clock className="h-4 w-4 text-slate-400" />
-                    <span>{formatTime(b.startDate)} - {formatTime(b.endDate)}</span>
+                    <span>{formatBookingTimeRange(b.startDate, b.endDate)}</span>
                   </div>
                 </div>
 

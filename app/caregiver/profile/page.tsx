@@ -209,7 +209,10 @@ export default function CaregiverProfilePage() {
             if (json.data) {
               if (json.data.street) setAddress(json.data.street);
               else if (json.data.displayName) setAddress(json.data.displayName);
+              if (json.data.area) setArea(json.data.area);
               if (json.data.houseNumber) setStreetNumber(json.data.houseNumber);
+              else if (json.data.street) setStreetNumber(json.data.street);
+              if (json.data.building) setBuilding(json.data.building);
               if (json.data.city) setCity(json.data.city);
               setLocationStatus('Location detected successfully!');
               setTimeout(() => setLocationStatus(null), 3000);
@@ -869,7 +872,11 @@ export default function CaregiverProfilePage() {
                     }}
                     onSelectSuggestion={(item) => {
                       if (item.city) setCity(item.city);
+                      if (item.area) setArea(item.area);
+                      else if (item.city) setArea(item.city);
                       if (item.houseNumber) setStreetNumber(item.houseNumber);
+                      else if (item.street) setStreetNumber(item.street);
+                      if (item.building) setBuilding(item.building);
                       if (typeof item.latitude === 'number') setLatitude(item.latitude);
                       if (typeof item.longitude === 'number') setLongitude(item.longitude);
                     }}
@@ -881,18 +888,69 @@ export default function CaregiverProfilePage() {
                   {locationStatus && (
                     <p className="text-[11px] font-semibold text-blue-600">{locationStatus}</p>
                   )}
-                  <input
-                    type="text"
-                    value={area}
-                    onChange={(e) => setArea(e.target.value)}
-                    placeholder="Area / Neighborhood (e.g. Gulshan, Downtown)"
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 placeholder-slate-400 focus:border-blue-600 focus:bg-white focus:outline-none"
-                  />
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    <input type="text" value={streetNumber} onChange={(e) => setStreetNumber(e.target.value)} placeholder="Street / House No." className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none" />
-                    <input type="text" value={building} onChange={(e) => setBuilding(e.target.value)} placeholder="Building / Block" className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none" />
-                    <input type="text" value={floor} onChange={(e) => setFloor(e.target.value)} placeholder="Floor" className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none" />
-                    <input type="text" value={apartment} onChange={(e) => setApartment(e.target.value)} placeholder="Apt / Unit No." className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none" />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">Area / Neighborhood</label>
+                      <input
+                        type="text"
+                        name="addr_area"
+                        autoComplete="one-time-code"
+                        value={area}
+                        onChange={(e) => setArea(e.target.value)}
+                        placeholder="e.g. Gulshan, Shamsabad, Downtown"
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-900 placeholder-slate-400 focus:border-blue-600 focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">Street / House No.</label>
+                      <input
+                        type="text"
+                        name="addr_street_no"
+                        autoComplete="one-time-code"
+                        value={streetNumber}
+                        onChange={(e) => setStreetNumber(e.target.value)}
+                        placeholder="e.g. Street 5, House 19"
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-900 placeholder-slate-400 focus:border-blue-600 focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">Building / Block</label>
+                      <input
+                        type="text"
+                        name="addr_building"
+                        autoComplete="one-time-code"
+                        value={building}
+                        onChange={(e) => setBuilding(e.target.value)}
+                        placeholder="e.g. Sarwar Plaza"
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-900 placeholder-slate-400 focus:border-blue-600 focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">Floor</label>
+                      <input
+                        type="text"
+                        name="addr_floor"
+                        autoComplete="one-time-code"
+                        value={floor}
+                        onChange={(e) => setFloor(e.target.value)}
+                        placeholder="e.g. 3"
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-900 placeholder-slate-400 focus:border-blue-600 focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">Apt / Unit No.</label>
+                      <input
+                        type="text"
+                        name="addr_apt"
+                        autoComplete="one-time-code"
+                        value={apartment}
+                        onChange={(e) => setApartment(e.target.value)}
+                        placeholder="e.g. Apt 12"
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-900 placeholder-slate-400 focus:border-blue-600 focus:bg-white focus:outline-none"
+                      />
+                    </div>
                   </div>
                 </div>
 

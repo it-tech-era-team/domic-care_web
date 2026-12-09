@@ -7,6 +7,7 @@ import { useCareConnect, CaregiverProfile } from '@/context/useCareConnect';
 import { calculatePricing, formatCurrency, formatRate } from '@/lib/currency';
 import { formatStructuredAddress } from '@/lib/address';
 import AddressAutocompleteInput from '@/components/AddressAutocompleteInput';
+import StructuredAddressView from '@/components/StructuredAddressView';
 import {
   Star, ShieldCheck, Heart, ArrowLeft, Mail,
   Calendar, Clock, FileText, CheckCircle2, MapPin,
@@ -226,7 +227,12 @@ export default function CaregiverClient({ id }: ClientProps) {
               )}
             </div>
 
-            <p className="text-xs text-slate-600 font-medium">{caregiver.address}, {caregiver.city}</p>
+            <StructuredAddressView
+              address={caregiver.address}
+              city={caregiver.city}
+              variant="compact"
+              className="justify-center sm:justify-start"
+            />
 
             <div className="flex flex-wrap items-center justify-center sm:justify-start gap-4 text-xs font-medium text-slate-600">
               <div className="flex items-center gap-1 bg-amber-50 px-2.5 py-0.5 rounded-full border border-amber-200 text-amber-800">
@@ -511,53 +517,82 @@ export default function CaregiverClient({ id }: ClientProps) {
                   value={location}
                   onChange={setLocation}
                   onSelectSuggestion={(item) => {
+                    if (item.area) setArea(item.area);
+                    else if (item.city) setArea(item.city);
                     if (item.houseNumber) setStreetNumber(item.houseNumber);
+                    else if (item.street) setStreetNumber(item.street);
+                    if (item.building) setBuilding(item.building);
                   }}
                   required
                   placeholder="Search street, city, or address worldwide..."
                   inputClassName="w-full rounded-2xl border border-slate-300 bg-slate-50 pl-10 pr-10 py-2.5 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
                 />
-                <input
-                  type="text"
-                  required
-                  value={area}
-                  onChange={(e) => setArea(e.target.value)}
-                  placeholder="Area / Neighborhood * (e.g. Gulshan, Downtown)"
-                  className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none"
-                />
-                <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-1">
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">Area / Neighborhood *</label>
                   <input
                     type="text"
+                    name="addr_area"
+                    autoComplete="one-time-code"
                     required
-                    value={streetNumber}
-                    onChange={(e) => setStreetNumber(e.target.value)}
-                    placeholder="Street / House No. *"
-                    className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none"
+                    value={area}
+                    onChange={(e) => setArea(e.target.value)}
+                    placeholder="e.g. Gulshan, Shamsabad"
+                    className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-xs font-semibold text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none"
                   />
-                  <input
-                    type="text"
-                    required
-                    value={building}
-                    onChange={(e) => setBuilding(e.target.value)}
-                    placeholder="Building / Block No. *"
-                    className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none"
-                  />
-                  <input
-                    type="text"
-                    required
-                    value={floor}
-                    onChange={(e) => setFloor(e.target.value)}
-                    placeholder="Floor * (e.g. 3)"
-                    className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none"
-                  />
-                  <input
-                    type="text"
-                    required
-                    value={apartment}
-                    onChange={(e) => setApartment(e.target.value)}
-                    placeholder="Apt / Unit No. *"
-                    className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none"
-                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="space-y-1">
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">Street / House No. *</label>
+                    <input
+                      type="text"
+                      name="addr_street_no"
+                      autoComplete="one-time-code"
+                      required
+                      value={streetNumber}
+                      onChange={(e) => setStreetNumber(e.target.value)}
+                      placeholder="e.g. No. 19"
+                      className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-xs font-semibold text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">Building / Block *</label>
+                    <input
+                      type="text"
+                      name="addr_building"
+                      autoComplete="one-time-code"
+                      required
+                      value={building}
+                      onChange={(e) => setBuilding(e.target.value)}
+                      placeholder="e.g. Sarwar Plaza"
+                      className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-xs font-semibold text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">Floor *</label>
+                    <input
+                      type="text"
+                      name="addr_floor"
+                      autoComplete="one-time-code"
+                      required
+                      value={floor}
+                      onChange={(e) => setFloor(e.target.value)}
+                      placeholder="e.g. 3"
+                      className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-xs font-semibold text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">Apt / Unit No. *</label>
+                    <input
+                      type="text"
+                      name="addr_apt"
+                      autoComplete="one-time-code"
+                      required
+                      value={apartment}
+                      onChange={(e) => setApartment(e.target.value)}
+                      placeholder="e.g. Apt 1"
+                      className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-xs font-semibold text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none"
+                    />
+                  </div>
                 </div>
               </div>
 

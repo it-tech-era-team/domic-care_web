@@ -6,6 +6,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCareConnect, Booking } from '@/context/useCareConnect';
 import { formatCurrency } from '@/lib/currency';
+import { formatBookingDateRange, formatBookingTimeRange } from '@/lib/booking-date';
+import StructuredAddressView from '@/components/StructuredAddressView';
 import {
   Calendar,
   Euro,
@@ -346,11 +348,11 @@ export default function CaregiverDashboard() {
                         <div className="text-xs text-slate-600 font-semibold space-y-1 sm:text-right bg-white p-2.5 rounded-xl border border-slate-200">
                           <div className="flex items-center gap-1 sm:justify-end text-slate-900 font-bold">
                             <Calendar size={13} className="text-blue-600" />
-                            <span>{formatDate(req.startDate)}</span>
+                            <span>{formatBookingDateRange(req.startDate, req.endDate)}</span>
                           </div>
                           <div className="flex items-center gap-1 sm:justify-end text-slate-500">
                             <Clock size={13} className="text-slate-400" />
-                            <span>{formatTime(req.startDate)} - {formatTime(req.endDate)}</span>
+                            <span>{formatBookingTimeRange(req.startDate, req.endDate)}</span>
                           </div>
                         </div>
                       </div>
@@ -362,9 +364,8 @@ export default function CaregiverDashboard() {
                       )}
 
                       {req.location && (
-                        <div className="flex items-center gap-1.5 text-xs text-slate-700 font-medium bg-white p-3 rounded-xl border border-slate-200">
-                          <MapPin size={13} className="text-blue-500" />
-                          <span><strong className="text-slate-900 font-bold">Location:</strong> {req.location}</span>
+                        <div className="bg-white p-3 rounded-xl border border-slate-200">
+                          <StructuredAddressView address={req.location} variant="compact" />
                         </div>
                       )}
 
@@ -450,16 +451,15 @@ export default function CaregiverDashboard() {
                       <div className="bg-white p-3 rounded-xl border border-slate-200 text-xs space-y-1 font-semibold text-slate-600">
                         <div className="flex items-center gap-1.5 text-slate-900 font-bold">
                           <Calendar size={13} className="text-blue-600" />
-                          <span>{formatDate(job.startDate)}</span>
+                          <span>{formatBookingDateRange(job.startDate, job.endDate)}</span>
                         </div>
                         <div className="flex items-center gap-1.5 text-slate-500">
                           <Clock size={13} className="text-slate-400" />
-                          <span>{formatTime(job.startDate)} - {formatTime(job.endDate)}</span>
+                          <span>{formatBookingTimeRange(job.startDate, job.endDate)}</span>
                         </div>
                         {job.location && (
-                          <div className="flex items-center gap-1.5 pt-1 text-slate-600">
-                            <MapPin size={13} className="text-blue-500" />
-                            <span>{job.location}</span>
+                          <div className="pt-1">
+                            <StructuredAddressView address={job.location} variant="compact" />
                           </div>
                         )}
                       </div>
@@ -551,18 +551,17 @@ export default function CaregiverDashboard() {
               <div className="grid grid-cols-2 gap-2 text-xs font-semibold text-slate-700 pt-2 border-t border-slate-200/70">
                 <div className="flex items-center gap-1.5">
                   <Calendar size={13} className="text-blue-600 shrink-0" />
-                  <span>{formatDate(pendingAlertBooking.startDate)}</span>
+                  <span>{formatBookingDateRange(pendingAlertBooking.startDate, pendingAlertBooking.endDate)}</span>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <Clock size={13} className="text-blue-600 shrink-0" />
-                  <span>{formatTime(pendingAlertBooking.startDate)} - {formatTime(pendingAlertBooking.endDate)}</span>
+                  <span>{formatBookingTimeRange(pendingAlertBooking.startDate, pendingAlertBooking.endDate)}</span>
                 </div>
               </div>
 
               {pendingAlertBooking.location && (
-                <div className="flex items-start gap-2 text-xs text-slate-700 font-medium pt-2 border-t border-slate-200/70">
-                  <MapPin size={14} className="text-blue-500 shrink-0 mt-0.5" />
-                  <span className="break-words leading-relaxed">{pendingAlertBooking.location}</span>
+                <div className="pt-2 border-t border-slate-200/70">
+                  <StructuredAddressView address={pendingAlertBooking.location} variant="compact" />
                 </div>
               )}
 

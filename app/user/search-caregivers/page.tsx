@@ -1,11 +1,12 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCareConnect, CaregiverProfile } from '@/context/useCareConnect';
 import GoogleMap from '@/components/GoogleMap';
 import StripePaymentModal from '@/components/StripePaymentModal';
+import StructuredAddressView from '@/components/StructuredAddressView';
 import {
   Search, Filter, SlidersHorizontal, MapPin,
   Star, Briefcase, Calendar, Eye,
@@ -25,6 +26,31 @@ export default function SearchCaregivers() {
   const [selectedDay, setSelectedDay] = useState(caregiverFilters.selectedDay || 'All');
   const [selectedCaregiverId, setSelectedCaregiverId] = useState<string | null>(null);
   const [payBooking, setPayBooking] = useState<any | null>(null);
+  const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setUserCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+      },
+      () => {},
+      { enableHighAccuracy: false, timeout: 8000 }
+    );
+  }, []);
+
+  const calcHaversineKm = (lat1: number, lon1: number, lat2: number, lon2: number): number => {
+    const R = 6371;
+    const dLat = ((lat2 - lat1) * Math.PI) / 180;
+    const dLon = ((lon2 - lon1) * Math.PI) / 180;
+    const a =
+      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos((lat1 * Math.PI) / 180) *
+        Math.cos((lat2 * Math.PI) / 180) *
+        Math.sin(dLon / 2) *
+        Math.sin(dLon / 2);
+    return Number((R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))).toFixed(1));
+  };
 
   const handleApplyFilters = () => {
     updateCaregiverFilters({
@@ -60,7 +86,23 @@ export default function SearchCaregivers() {
   const servicesList = ['All', ...services.map(s => s.name)];
 
   const filteredCaregivers = useMemo(() => {
-    return caregivers.filter((cg) => {
+    const enriched = caregivers.map((cg) => {
+      const hasCoords =
+        typeof cg.latitude === 'number' &&
+        typeof cg.longitude === 'number' &&
+        !isNaN(cg.latitude) &&
+        !isNaN(cg.longitude) &&
+        (cg.latitude !== 0 || cg.longitude !== 0);
+      const computedDistance =
+        userCoords && hasCoords
+          ? calcHaversineKm(userCoords.lat, userCoords.lng, Number(cg.latitude), Number(cg.longitude))
+          : cg.distance && cg.distance > 0
+          ? cg.distance
+          : null;
+      return { ...cg, computedDistance };
+    });
+
+    const result = enriched.filter((cg) => {
       // 1. Search Query text (matches name, city, address, bio, or services)
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
@@ -100,23 +142,25 @@ export default function SearchCaregivers() {
         }
       }
 
-      // 6. Maximum distance (if distance is calculated and less than 250 km)
-      if (maxDistance && maxDistance < 250 && cg.distance !== undefined && cg.distance !== null) {
-        if (searchQuery.trim()) {
-          const q = searchQuery.toLowerCase().trim();
-          const cityMatch = (cg.city || '').toLowerCase().includes(q);
-          const nameMatch = cg.fullName.toLowerCase().includes(q);
-          if (!cityMatch && !nameMatch && cg.distance > maxDistance) {
-            return false;
-          }
-        } else if (cg.distance > maxDistance) {
+      // 6. Maximum distance (in km)
+      if (maxDistance && maxDistance < 250) {
+        if (cg.computedDistance === null) {
+          return false;
+        }
+        if (cg.computedDistance > maxDistance) {
           return false;
         }
       }
 
       return true;
     });
-  }, [caregivers, searchQuery, selectedService, maxRate, minExperience, selectedDay, maxDistance]);
+
+    if (userCoords) {
+      result.sort((a, b) => (a.computedDistance ?? 999999) - (b.computedDistance ?? 999999));
+    }
+
+    return result;
+  }, [caregivers, searchQuery, selectedService, maxRate, minExperience, selectedDay, maxDistance, userCoords]);
 
   return (
     <div className="flex-1 flex flex-col lg:flex-row gap-6 sm:gap-8 max-w-7xl w-full mx-auto animate-fade-in min-h-[calc(100vh-100px)] text-slate-900">
@@ -208,7 +252,7 @@ export default function SearchCaregivers() {
               <div className="flex justify-between text-[11px] font-bold text-slate-700 uppercase tracking-wider">
                 <span>Max Distance</span>
                 <span className="text-blue-600 font-extrabold">
-                  {maxDistance >= 250 ? 'All Bulgaria (Any)' : `Within ${maxDistance} km`}
+                  {maxDistance >= 250 ? 'Anywhere (Global)' : `Within ${maxDistance} km`}
                 </span>
               </div>
               <input
@@ -321,13 +365,14 @@ export default function SearchCaregivers() {
                               <CheckCircle2 className="h-3 w-3" /> Verified
                             </span>
                           </div>
-                          <span className="inline-flex items-center gap-1.5 text-xs text-slate-600 font-semibold mt-1.5">
-                            <MapPin className="h-3.5 w-3.5 text-blue-600 shrink-0" />
-                            <span>
-                              {[cg.address, cg.city].filter(Boolean).join(', ') || 'Location available'}
-                              {cg.distance ? <> • <strong className="text-blue-600 font-bold">{cg.distance}km away</strong></> : null}
-                            </span>
-                          </span>
+                          <div className="mt-2">
+                            <StructuredAddressView address={cg.address} city={cg.city} variant="compact" />
+                            {cg.computedDistance !== null && (
+                              <span className="inline-block mt-1 text-[11px] font-bold text-blue-600">
+                                • {cg.computedDistance} km away
+                              </span>
+                            )}
+                          </div>
                         </div>
                         <div className="flex items-center gap-1.5 justify-center sm:justify-start bg-amber-50 border border-amber-200 px-3 py-1 rounded-full self-center shadow-2xs">
                           <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />

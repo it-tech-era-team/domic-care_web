@@ -1,26 +1,8 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { apiSuccess, apiError } from "@/lib/api-response";
+import { getGoogleMapsServerKey, parseGoogleAddressComponents } from "@/lib/google-maps";
 
 export const dynamic = "force-dynamic";
-
-interface NominatimPlace {
-  place_id: number;
-  display_name: string;
-  lat: string;
-  lon: string;
-  address?: {
-    house_number?: string;
-    road?: string;
-    suburb?: string;
-    city?: string;
-    town?: string;
-    village?: string;
-    municipality?: string;
-    state?: string;
-    country?: string;
-    postcode?: string;
-  };
-}
 
 export async function GET(req: NextRequest) {
   try {
@@ -34,64 +16,103 @@ export async function GET(req: NextRequest) {
       return apiSuccess([]);
     }
 
-    // Call OpenStreetMap Nominatim globally (no countrycodes restriction) with language preference
-    const nominatimUrl = new URL("https://nominatim.openstreetmap.org/search");
-    nominatimUrl.searchParams.set("q", query);
-    nominatimUrl.searchParams.set("format", "json");
-    nominatimUrl.searchParams.set("addressdetails", "1");
-    const countryFilter = searchParams.get("country")?.trim().toLowerCase();
-    if (countryFilter && /^[a-z]{2}(,[a-z]{2})*$/.test(countryFilter)) {
-      nominatimUrl.searchParams.set("countrycodes", countryFilter);
-    }
-    nominatimUrl.searchParams.set("limit", "8");
-    nominatimUrl.searchParams.set("accept-language", lang);
-
-    const res = await fetch(nominatimUrl.toString(), {
-      headers: {
-        "User-Agent": "DomicCare/1.0 (support@domiccare.bg)",
-        "Accept-Language": lang === "bg" ? "bg,en;q=0.5" : "en,bg;q=0.5",
-      },
-      next: { revalidate: 300 }, // Cache 5 min
-    });
-
-    if (!res.ok) {
-      console.error("[GET /api/location/autocomplete] Nominatim error:", res.status, res.statusText);
+    const apiKey = getGoogleMapsServerKey();
+    if (!apiKey) {
       return apiError(
-        "LOCATION_SERVICE_ERROR",
-        "Location service temporarily unavailable. You can enter the address manually.",
-        502
+        "GOOGLE_MAPS_KEY_MISSING",
+        "Google Maps API key is not configured yet.",
+        503
       );
     }
 
-    const rawData = (await res.json()) as NominatimPlace[];
+    const payload: Record<string, any> = {
+      input: query,
+      languageCode: lang,
+    };
 
-    const suggestions = rawData.map((item) => {
-      const city =
-        item.address?.city ||
-        item.address?.town ||
-        item.address?.village ||
-        item.address?.municipality ||
-        "";
-      const street = item.address?.road || "";
-      const houseNumber = item.address?.house_number || "";
-      const postalCode = item.address?.postcode || "";
-      const country = item.address?.country || "";
-      return {
-        id: String(item.place_id),
-        displayName: item.display_name,
-        city,
-        street,
-        houseNumber,
-        postalCode,
-        country,
-        latitude: parseFloat(item.lat),
-        longitude: parseFloat(item.lon),
-      };
+    const countryFilter = searchParams.get("country")?.trim().toLowerCase();
+    if (countryFilter && /^[a-z]{2}$/.test(countryFilter)) {
+      payload.includedRegionCodes = [countryFilter.toUpperCase()];
+    }
+
+    const res = await fetch("https://places.googleapis.com/v1/places:autocomplete", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": apiKey,
+      },
+      body: JSON.stringify(payload),
+      cache: "no-store",
     });
 
-    return apiSuccess(suggestions);
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      console.error("[GET /api/location/autocomplete] Places (New) error:", res.status, errText);
+      return apiError("LOCATION_SERVICE_ERROR", "Google Places API request failed.", 502);
+    }
+
+    const json = await res.json();
+    const suggestionsRaw = (json.suggestions || [])
+      .map((s: any) => s.placePrediction)
+      .filter(Boolean)
+      .slice(0, 6);
+
+    const detailsList = await Promise.all(
+      suggestionsRaw.map(async (pred: any) => {
+        const placeId = pred.placeId;
+        const fallbackText = pred.text?.text || "";
+        if (!placeId) {
+          return { id: fallbackText, displayName: fallbackText };
+        }
+
+        try {
+          const detailRes = await fetch(
+            `https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}?languageCode=${encodeURIComponent(lang)}`,
+            {
+              headers: {
+                "X-Goog-Api-Key": apiKey,
+                "X-Goog-FieldMask": "id,displayName,formattedAddress,location,addressComponents",
+              },
+              next: { revalidate: 300 },
+            }
+          );
+
+          const detail = detailRes.ok ? await detailRes.json() : null;
+          const parsed = parseGoogleAddressComponents(detail?.addressComponents || []);
+          const placeName = (detail?.displayName?.text || "").trim();
+          const formattedAddr = (detail?.formattedAddress || "").trim();
+          const combinedDisplayName =
+            placeName && formattedAddr && !formattedAddr.toLowerCase().startsWith(placeName.toLowerCase())
+              ? `${placeName}, ${formattedAddr}`
+              : formattedAddr || placeName || fallbackText;
+
+          return {
+            id: placeId,
+            placeName,
+            displayName: combinedDisplayName,
+            area: parsed.area,
+            city: parsed.city,
+            state: parsed.state,
+            street: parsed.street,
+            houseNumber: parsed.houseNumber,
+            building: parsed.building,
+            postalCode: parsed.postalCode,
+            country: parsed.country,
+            latitude: detail?.location?.latitude,
+            longitude: detail?.location?.longitude,
+          };
+        } catch {
+          return {
+            id: placeId,
+            displayName: fallbackText,
+          };
+        }
+      })
+    );
+
+    return apiSuccess(detailsList);
   } catch (err: any) {
-    console.error("[GET /api/location/autocomplete] Unhandled error:", err);
-    return apiError("INTERNAL_ERROR", "Failed to retrieve address suggestions", 500);
+    console.error("[GET /api/location/autocomplete] Error:", err);
+    return apiError("INTERNAL_ERROR", "Failed to fetch location suggestions", 500);
   }
 }

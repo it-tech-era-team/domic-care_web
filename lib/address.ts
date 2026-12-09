@@ -11,6 +11,10 @@ export interface StructuredAddressParts {
   building?: string;
   floor?: string;
   apartment?: string;
+  street?: string;
+  city?: string;
+  region?: string;
+  country?: string;
 }
 
 /**
@@ -115,12 +119,41 @@ export function parseStructuredAddress(fullAddress: string | null | undefined): 
     baseParts.push(part);
   }
 
+  const baseAddress = baseParts.join(", ");
+
+  // Derive geographic breakdown from baseParts (right-to-left: Country, Region/State, City, Street)
+  const geoParts = baseParts.filter((p) => !/^\d{4,6}$/.test(p));
+  let country = "";
+  let region = "";
+  let city = "";
+  let street = "";
+
+  if (geoParts.length >= 4) {
+    country = geoParts[geoParts.length - 1];
+    region = geoParts[geoParts.length - 2];
+    city = geoParts[geoParts.length - 3];
+    street = geoParts.slice(0, geoParts.length - 3).join(", ");
+  } else if (geoParts.length === 3) {
+    country = geoParts[2];
+    region = geoParts[1];
+    city = geoParts[0];
+  } else if (geoParts.length === 2) {
+    country = geoParts[1];
+    city = geoParts[0];
+  } else if (geoParts.length === 1) {
+    street = geoParts[0];
+  }
+
   return {
-    baseAddress: baseParts.join(", "),
+    baseAddress,
     area,
     streetNumber,
     building,
     floor,
     apartment,
+    street,
+    city,
+    region,
+    country,
   };
 }
