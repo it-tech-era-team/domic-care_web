@@ -86,11 +86,25 @@ export default function UserProfileEdit() {
 
     setIsSubmitting(true);
 
+    const formattedArea = formatStructuredAddress({
+      baseAddress: address,
+      area,
+      streetNumber,
+      building,
+      floor,
+      apartment,
+    });
+
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(`domiccare_user_primary_area_${currentUser.id}`, formattedArea);
+    }
+
     const payload: any = {
       fullName: fullName.trim(),
       email: email.trim(),
       phone: phone.trim(),
       avatarUrl,
+      address: formattedArea,
     };
 
     if (newPassword && newPassword.trim().length >= 6) {
@@ -102,17 +116,6 @@ export default function UserProfileEdit() {
     setIsSubmitting(false);
 
     if (success) {
-      if (typeof localStorage !== 'undefined') {
-        const formattedArea = formatStructuredAddress({
-          baseAddress: address,
-          area,
-          streetNumber,
-          building,
-          floor,
-          apartment,
-        });
-        localStorage.setItem(`domiccare_user_primary_area_${currentUser.id}`, formattedArea);
-      }
       setIsSaved(true);
       setNewPassword('');
       setConfirmPassword('');
