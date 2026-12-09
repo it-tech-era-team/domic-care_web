@@ -19,6 +19,8 @@ import {
   Loader2,
   X,
   FileText,
+  HelpCircle,
+  Info,
 } from 'lucide-react';
 
 interface WalletSummary {
@@ -120,7 +122,9 @@ export default function CaregiverWalletPage() {
     availableCents: number;
     pendingCents: number;
     currency: string;
-  }>({ availableCents: 0, pendingCents: 0, currency: 'eur' });
+    nextAvailableOn?: string | null;
+  }>({ availableCents: 0, pendingCents: 0, currency: 'eur', nextAvailableOn: null });
+  const [showPayoutGuide, setShowPayoutGuide] = useState(false);
   const [connectAccount, setConnectAccount] = useState<ConnectAccount | null>(null);
   const [minimumPayoutCents, setMinimumPayoutCents] = useState(5000);
   const [earnings, setEarnings] = useState<EarningRow[]>([]);
@@ -392,7 +396,15 @@ export default function CaregiverWalletPage() {
             Manage Stripe Connect payouts, booking earnings (EUR), 12% commission &amp; Stripe fee receipts.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowPayoutGuide(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100 cursor-pointer"
+          >
+            <HelpCircle className="h-3.5 w-3.5" />
+            How Payouts Work
+          </button>
           <button
             onClick={handleSyncStatus}
             disabled={actionBusy === 'sync'}
@@ -519,17 +531,18 @@ export default function CaregiverWalletPage() {
       {/* 6 Summary Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         {[
-          { label: 'Total Earnings', value: fmtCents(summary?.total_earnings_cents || 0), icon: Euro, tone: 'text-emerald-600 bg-emerald-50' },
-          { label: 'Available Balance', value: fmtCents(liveAvailableCents), icon: Wallet, tone: 'text-blue-600 bg-blue-50' },
-          { label: 'Pending Earnings', value: fmtCents(summary?.pending_earnings_cents || 0), icon: Clock, tone: 'text-amber-600 bg-amber-50' },
+          { label: 'Total Earnings', sub: 'Net after fees', value: fmtCents(summary?.total_earnings_cents || 0), icon: Euro, tone: 'text-emerald-600 bg-emerald-50' },
+          { label: 'Available Balance', sub: 'Ready for bank payout', value: fmtCents(liveAvailableCents), icon: Wallet, tone: 'text-blue-600 bg-blue-50' },
+          { label: 'Pending Earnings', sub: 'Awaiting family approval', value: fmtCents(summary?.pending_earnings_cents || 0), icon: Clock, tone: 'text-amber-600 bg-amber-50' },
           {
             label: 'Processing',
+            sub: 'Clearing on Stripe',
             value: livePendingCents > 0 ? fmtCents(livePendingCents) : fmtCents(summary?.processing_earnings_cents || 0),
             icon: RefreshCw,
             tone: 'text-indigo-600 bg-indigo-50',
           },
-          { label: 'Total Withdrawals', value: fmtCents(summary?.total_withdrawals_cents || 0), icon: CheckCircle2, tone: 'text-teal-600 bg-teal-50' },
-          { label: 'Platform + Stripe Fees', value: fmtCents((summary?.platform_fees_deducted_cents || 0) + (summary?.stripe_fees_deducted_cents || 0)), icon: TrendingUp, tone: 'text-slate-600 bg-slate-100' },
+          { label: 'Total Withdrawals', sub: 'Paid to your bank', value: fmtCents(summary?.total_withdrawals_cents || 0), icon: CheckCircle2, tone: 'text-teal-600 bg-teal-50' },
+          { label: 'Platform + Stripe Fees', sub: '12% + card fee', value: fmtCents((summary?.platform_fees_deducted_cents || 0) + (summary?.stripe_fees_deducted_cents || 0)), icon: TrendingUp, tone: 'text-slate-600 bg-slate-100' },
         ].map((card) => (
           <div key={card.label} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
             <div className="flex items-center justify-between">
@@ -539,9 +552,41 @@ export default function CaregiverWalletPage() {
               </div>
             </div>
             <p className="mt-3 text-xl font-black text-slate-900">{card.value}</p>
+            <p className="mt-0.5 text-[10px] font-semibold text-slate-400">{card.sub}</p>
           </div>
         ))}
       </div>
+
+      {/* Live Stripe Clearing Notice */}
+      {livePendingCents > 0 && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-indigo-200 bg-indigo-50/70 px-4 py-3.5 text-xs text-indigo-950">
+          <div className="flex items-start gap-2.5">
+            <Info className="h-4 w-4 text-indigo-600 shrink-0 mt-0.5" />
+            <p className="leading-relaxed font-medium">
+              <strong className="font-extrabold">{fmtCents(livePendingCents)}</strong> is currently clearing on Stripe (standard card settlement period — up to 7 days for first-time accounts, 2–3 business days thereafter).
+              {stripeLiveBalance.nextAvailableOn && (
+                <>
+                  {' '}Estimated availability:{' '}
+                  <strong className="font-extrabold text-indigo-700">
+                    {new Date(stripeLiveBalance.nextAvailableOn).toLocaleDateString([], {
+                      month: 'short',
+                      day: 'numeric',
+                      year: 'numeric',
+                    })}
+                  </strong>.
+                </>
+              )}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowPayoutGuide(true)}
+            className="shrink-0 rounded-xl border border-indigo-200 bg-white px-3 py-1.5 text-[11px] font-bold text-indigo-700 hover:bg-indigo-100 cursor-pointer"
+          >
+            Learn Why →
+          </button>
+        </div>
+      )}
 
       {/* Earnings Chart */}
       <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xs">
@@ -806,6 +851,100 @@ export default function CaregiverWalletPage() {
               >
                 <Printer className="h-3.5 w-3.5" />
                 Print / Save PDF
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Payout & Wallet Status Help Guide Modal */}
+      {showPayoutGuide && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl space-y-5">
+            <div className="flex items-start justify-between gap-4 border-b border-slate-100 pb-4">
+              <div>
+                <h2 className="text-lg font-black text-slate-900 flex items-center gap-2">
+                  <HelpCircle className="h-5 w-5 text-blue-600" />
+                  How Payouts &amp; Wallet Statuses Work
+                </h2>
+                <p className="text-xs font-medium text-slate-500 mt-0.5">
+                  Understand every stage of your earnings from family payment to your bank account.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPayoutGuide(false)}
+                className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* 4-Step Lifecycle */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {[
+                {
+                  step: '1. Pending Earnings (Escrow)',
+                  tone: 'border-amber-200 bg-amber-50/60',
+                  badge: 'text-amber-700',
+                  desc: 'The family has paid. Funds are held safely in DomiCare escrow until you mark the job Completed and the family approves.',
+                },
+                {
+                  step: '2. Processing (Stripe Clearing)',
+                  tone: 'border-indigo-200 bg-indigo-50/60',
+                  badge: 'text-indigo-700',
+                  desc: 'Once approved, your net payout is transferred to Stripe Connect. Stripe clears card payments in up to 7 days for first-time accounts (2–3 business days thereafter).',
+                },
+                {
+                  step: '3. Available Balance (Ready)',
+                  tone: 'border-blue-200 bg-blue-50/60',
+                  badge: 'text-blue-700',
+                  desc: `Funds have cleared on Stripe. Automatic daily payouts send them to your bank automatically, or use Request Payout once available balance reaches ${fmtCents(minimumPayoutCents)}.`,
+                },
+                {
+                  step: '4. Total Withdrawals (Paid)',
+                  tone: 'border-emerald-200 bg-emerald-50/60',
+                  badge: 'text-emerald-700',
+                  desc: 'Payouts successfully sent to your connected bank account. Bank arrival typically takes 1–2 business days.',
+                },
+              ].map((s) => (
+                <div key={s.step} className={`rounded-2xl border p-3.5 space-y-1 ${s.tone}`}>
+                  <p className={`text-xs font-extrabold ${s.badge}`}>{s.step}</p>
+                  <p className="text-[11px] font-medium text-slate-700 leading-relaxed">{s.desc}</p>
+                </div>
+              ))}
+            </div>
+
+            {/* Common Questions */}
+            <div className="space-y-2.5 border-t border-slate-100 pt-4">
+              <h3 className="text-xs font-black uppercase tracking-wider text-slate-500">Frequently Asked Questions</h3>
+              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 space-y-1">
+                <p className="text-xs font-extrabold text-slate-900">Why is my payment in Processing instead of Available Balance?</p>
+                <p className="text-[11px] font-medium text-slate-600 leading-relaxed">
+                  Stripe applies a mandatory card-clearing window before funds become withdrawable — up to 7 days for your first payout on a new account, and usually 2–3 business days for subsequent payouts. Neither DomiCare nor manual payout can bypass Stripe&apos;s clearing window.
+                </p>
+              </div>
+              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 space-y-1">
+                <p className="text-xs font-extrabold text-slate-900">Why is the Request Payout button disabled?</p>
+                <p className="text-[11px] font-medium text-slate-600 leading-relaxed">
+                  Manual payout requires a verified Stripe Connect bank account and an Available Balance of at least <strong>{fmtCents(minimumPayoutCents)}</strong>. Smaller cleared balances are still paid out automatically via Stripe&apos;s daily payout schedule.
+                </p>
+              </div>
+              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 space-y-1">
+                <p className="text-xs font-extrabold text-slate-900">What fees are deducted?</p>
+                <p className="text-[11px] font-medium text-slate-600 leading-relaxed">
+                  DomiCare deducts a 12% platform commission plus the Stripe card processing fee. Click <strong>Receipt</strong> on any job row to view the exact itemized breakdown.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex justify-end pt-2">
+              <button
+                type="button"
+                onClick={() => setShowPayoutGuide(false)}
+                className="rounded-xl bg-blue-600 px-5 py-2 text-xs font-bold text-white hover:bg-blue-700 cursor-pointer"
+              >
+                Got it
               </button>
             </div>
           </div>

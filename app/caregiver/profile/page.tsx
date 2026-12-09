@@ -641,22 +641,7 @@ export default function CaregiverProfilePage() {
           <ShieldCheck className="h-4 w-4 text-blue-600" />
           <span>Verification & Credentials</span>
         </button>
-        <button
-          type="button"
-          onClick={() => setActiveMainTab('payouts')}
-          className={`flex-1 py-3 px-4 rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer ${
-            activeMainTab === 'payouts'
-              ? 'bg-white text-blue-700 font-extrabold shadow-sm'
-              : 'text-slate-600 hover:text-slate-900'
-          }`}
-        >
-          <Building2 className="h-4 w-4 text-blue-600" />
-          <span>Payout & Bank Details</span>
-        </button>
       </div>
-
-      {/* TAB 3: Payout & Bank Details */}
-      {activeMainTab === 'payouts' && <CaregiverBankDetailsForm />}
 
       {/* TAB 1: Account & Security Settings */}
       {activeMainTab === 'account' && (

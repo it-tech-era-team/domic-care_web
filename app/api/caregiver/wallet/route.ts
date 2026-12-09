@@ -40,10 +40,11 @@ export async function GET(req: NextRequest) {
       stripe_fees_deducted_cents: 0,
     };
 
-    let stripeLiveBalance: { availableCents: number; pendingCents: number; currency: string } = {
+    let stripeLiveBalance: { availableCents: number; pendingCents: number; currency: string; nextAvailableOn: string | null } = {
       availableCents: resolvedSummary.available_balance_cents || 0,
       pendingCents: 0,
       currency: "eur",
+      nextAvailableOn: null,
     };
 
     if (connectAccount?.stripe_account_id && process.env.STRIPE_SECRET_KEY && !process.env.STRIPE_SECRET_KEY.includes("dummy")) {
@@ -103,10 +104,27 @@ export async function GET(req: NextRequest) {
           rawPendingCents = Math.round(rawPendingCents * eurPerSettled);
         }
 
+        let nextAvailableOn: string | null = null;
+        if (rawPendingCents > 0) {
+          try {
+            const btxList = await stripe.balanceTransactions.list(
+              { limit: 10 },
+              { stripeAccount: connectAccount.stripe_account_id }
+            );
+            const pendingTxs = (btxList.data || [])
+              .filter((t) => t.status === "pending" && typeof t.available_on === "number")
+              .sort((a, b) => a.available_on - b.available_on);
+            if (pendingTxs.length > 0) {
+              nextAvailableOn = new Date(pendingTxs[0].available_on * 1000).toISOString();
+            }
+          } catch {}
+        }
+
         stripeLiveBalance = {
           availableCents: rawAvailableCents,
           pendingCents: rawPendingCents,
           currency: "eur",
+          nextAvailableOn,
         };
 
         resolvedSummary.available_balance_cents = rawAvailableCents;
