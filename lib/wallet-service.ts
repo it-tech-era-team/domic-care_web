@@ -131,6 +131,135 @@ export async function syncCaregiverStripeAccountRecord(
   return mapped;
 }
 
+async function resolveStripeChargeAndFee(
+  paymentIntentId: string,
+  chargeId?: string | null,
+  maxAttempts: number = 3
+): Promise<{
+  pi: Stripe.PaymentIntent;
+  resolvedChargeId: string | null;
+  balanceTxn: Stripe.BalanceTransaction | null;
+  receiptUrl: string | null;
+}> {
+  let lastPi!: Stripe.PaymentIntent;
+  let resolvedChargeId: string | null = chargeId || null;
+  let balanceTxn: Stripe.BalanceTransaction | null = null;
+  let receiptUrl: string | null = null;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const pi = await stripe.paymentIntents.retrieve(paymentIntentId, {
+      expand: ["latest_charge.balance_transaction"],
+    });
+    lastPi = pi;
+
+    const latestCharge =
+      pi.latest_charge && typeof pi.latest_charge !== "string" ? pi.latest_charge : null;
+    resolvedChargeId =
+      chargeId || latestCharge?.id || (typeof pi.latest_charge === "string" ? pi.latest_charge : null);
+    receiptUrl = latestCharge?.receipt_url ?? receiptUrl;
+
+    if (latestCharge?.balance_transaction && typeof latestCharge.balance_transaction !== "string") {
+      balanceTxn = latestCharge.balance_transaction;
+    } else if (typeof latestCharge?.balance_transaction === "string") {
+      try {
+        balanceTxn = await stripe.balanceTransactions.retrieve(latestCharge.balance_transaction);
+      } catch {}
+    } else if (resolvedChargeId) {
+      try {
+        const ch = await stripe.charges.retrieve(resolvedChargeId, {
+          expand: ["balance_transaction"],
+        });
+        receiptUrl = ch.receipt_url ?? receiptUrl;
+        if (ch.balance_transaction && typeof ch.balance_transaction !== "string") {
+          balanceTxn = ch.balance_transaction;
+        } else if (typeof ch.balance_transaction === "string") {
+          balanceTxn = await stripe.balanceTransactions.retrieve(ch.balance_transaction);
+        }
+      } catch {}
+    }
+
+    if (balanceTxn && typeof balanceTxn.fee === "number" && balanceTxn.fee > 0) {
+      break;
+    }
+
+    if (attempt < maxAttempts - 1) {
+      await new Promise((r) => setTimeout(r, 700));
+    }
+  }
+
+  return { pi: lastPi, resolvedChargeId, balanceTxn, receiptUrl };
+}
+
+/**
+ * Backfills real Stripe processing fees from BalanceTransaction for any earning row
+ * that was initially saved with stripe_fee_cents === 0 before Stripe attached the balance_transaction.
+ */
+export async function backfillMissingStripeFees(earnings: any[]): Promise<void> {
+  if (!earnings || earnings.length === 0) return;
+  if (!process.env.STRIPE_SECRET_KEY || process.env.STRIPE_SECRET_KEY.includes("dummy")) return;
+
+  const missing = earnings
+    .filter(
+      (e) =>
+        (e.stripe_fee_cents === 0 || e.stripe_fee_cents === null) &&
+        typeof e.payment_intent_id === "string" &&
+        e.payment_intent_id.startsWith("pi_") &&
+        !e.payment_intent_id.startsWith("pi_sandbox_") &&
+        !e.payment_intent_id.startsWith("pi_mock_")
+    )
+    .slice(0, 10);
+
+  if (missing.length === 0) return;
+
+  const supabase = createServerSupabaseClient();
+
+  await Promise.all(
+    missing.map(async (row) => {
+      try {
+        const { resolvedChargeId, balanceTxn, receiptUrl } = await resolveStripeChargeAndFee(
+          row.payment_intent_id,
+          row.charge_id,
+          1
+        );
+        const feeCents = balanceTxn?.fee ?? 0;
+        if (feeCents <= 0) return;
+
+        row.stripe_fee_cents = feeCents;
+        row.balance_transaction_id = balanceTxn?.id ?? row.balance_transaction_id;
+        row.receipt_url = receiptUrl ?? row.receipt_url;
+
+        const updatePayload: Record<string, any> = {
+          stripe_fee_cents: feeCents,
+          charge_id: resolvedChargeId ?? row.charge_id,
+          balance_transaction_id: balanceTxn?.id ?? row.balance_transaction_id,
+          receipt_url: receiptUrl ?? row.receipt_url,
+          updated_at: new Date().toISOString(),
+        };
+
+        // Only adjust net_amount_cents if funds have not been transferred yet
+        if (row.status === "pending" || row.status === "payout_pending") {
+          const split = calculateBookingSplitCents(
+            row.gross_amount_cents || 0,
+            feeCents,
+            row.fee_bearer === "platform" ? "platform_absorbs" : "caregiver_bears"
+          );
+          row.net_amount_cents = split.caregiverNetCents;
+          updatePayload.net_amount_cents = split.caregiverNetCents;
+        }
+
+        await supabase.from("caregiver_earnings").update(updatePayload).eq("id", row.id);
+        await supabase
+          .from("bookings")
+          .update({
+            stripe_fee: Number((feeCents / 100).toFixed(2)),
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", row.booking_id);
+      } catch {}
+    })
+  );
+}
+
 /**
  * Records a confirmed booking payment in caregiver_earnings and append-only ledger.
  * Uses Stripe BalanceTransaction for exact processing fee in EUR cents.
@@ -155,34 +284,19 @@ export async function recordBookingPaymentSucceeded({
     throw new Error(`Booking ${bookingId} not found for payment ledger recording.`);
   }
 
-  const pi = await stripe.paymentIntents.retrieve(paymentIntentId, {
-    expand: ["latest_charge.balance_transaction"],
-  });
+  const { pi, resolvedChargeId, balanceTxn, receiptUrl } = await resolveStripeChargeAndFee(
+    paymentIntentId,
+    chargeId,
+    3
+  );
 
   if (pi.status !== "succeeded") {
     throw new Error(`PaymentIntent ${paymentIntentId} is in status '${pi.status}', not 'succeeded'.`);
   }
 
-  const latestCharge =
-    pi.latest_charge && typeof pi.latest_charge !== "string" ? pi.latest_charge : null;
-  const resolvedChargeId = chargeId || latestCharge?.id || (typeof pi.latest_charge === "string" ? pi.latest_charge : null);
-
-  let balanceTxn: Stripe.BalanceTransaction | null = null;
-  if (latestCharge?.balance_transaction && typeof latestCharge.balance_transaction !== "string") {
-    balanceTxn = latestCharge.balance_transaction;
-  } else if (resolvedChargeId) {
-    const ch = await stripe.charges.retrieve(resolvedChargeId, {
-      expand: ["balance_transaction"],
-    });
-    if (ch.balance_transaction && typeof ch.balance_transaction !== "string") {
-      balanceTxn = ch.balance_transaction;
-    }
-  }
-
   const grossAmountCents = pi.amount_received || pi.amount || Math.round(Number(booking.total_amount || 0) * 100);
   const stripeFeeCents = balanceTxn?.fee ?? 0;
   const balanceTxnId = balanceTxn?.id ?? null;
-  const receiptUrl = latestCharge?.receipt_url ?? null;
 
   const policy = await getWalletPolicy();
   const split = calculateBookingSplitCents(

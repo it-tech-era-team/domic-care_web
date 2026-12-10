@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { verifyRequestSession } from "@/lib/supabase-auth";
-import { getWalletPolicy } from "@/lib/wallet-service";
+import { getWalletPolicy, backfillMissingStripeFees } from "@/lib/wallet-service";
 
 export const dynamic = "force-dynamic";
 
@@ -47,6 +47,17 @@ export async function GET(req: NextRequest) {
         .limit(200),
     ]);
 
+    // Backfill real Stripe fees for any zero-fee paid earnings
+    await backfillMissingStripeFees(earnings || []);
+
+    const feeByBookingId = new Map(
+      (earnings || []).map((e) => [e.booking_id, Number(((e.stripe_fee_cents || 0) / 100).toFixed(2))])
+    );
+    const enrichedBookings = (bookings || []).map((b: any) => ({
+      ...b,
+      stripe_fee: Number(b.stripe_fee || 0) > 0 ? b.stripe_fee : (feeByBookingId.get(b.id) ?? 0),
+    }));
+
     const inRange = (iso: string) => {
       const d = new Date(iso);
       if (from && d < new Date(from)) return false;
@@ -87,6 +98,9 @@ export async function GET(req: NextRequest) {
 
     const totalRefundsCents = refundedEarnings.reduce((s, e) => s + (e.gross_amount_cents || 0), 0);
     const netPlatformRevenueCents = totalPlatformCommissionCents - platformBorneStripeFeesCents;
+    const activeEscrowCents = activeEarnings
+      .filter((e) => e.status === "pending" || e.status === "payout_pending")
+      .reduce((s, e) => s + (e.net_amount_cents || 0), 0);
 
     // Build Caregiver Wallet Table
     const connectMap = new Map((connectAccounts || []).map((c) => [c.caregiver_id, c]));
@@ -148,9 +162,10 @@ export async function GET(req: NextRequest) {
         failedPayoutsCents,
         totalRefundsCents,
         netPlatformRevenueCents,
+        activeEscrowCents,
       },
       caregivers: caregiverRows,
-      recentBookings: bookings || [],
+      recentBookings: enrichedBookings,
       failedPayouts: (payouts || []).filter((p) => p.status === "failed" || p.status === "canceled"),
       disputesAndRefunds: (earnings || []).filter((e) => e.status === "refunded" || e.status === "disputed"),
     });

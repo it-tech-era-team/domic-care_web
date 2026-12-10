@@ -61,11 +61,11 @@ export default function UserDashboard() {
     return bookings.filter((b) => b.userId === currentUser.id);
   }, [bookings, currentUser]);
 
-  // Find bookings awaiting payment
+  // Find bookings awaiting payment (ONLY after caregiver accepts)
   const pendingPaymentBookings = useMemo(() => {
     return userBookings.filter(
       (b) =>
-        (b.status === 'awaiting_payment' || (b.status === 'pending' && (b.totalAmount || 0) > 0)) &&
+        b.status === 'awaiting_payment' &&
         !dismissedBookingIds.includes(b.id)
     );
   }, [userBookings, dismissedBookingIds]);
@@ -721,7 +721,7 @@ export default function UserDashboard() {
                 className="flex-1 py-3.5 px-4 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-extrabold text-xs uppercase tracking-wider shadow-lg shadow-blue-500/25 transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-95"
               >
                 <CreditCard className="h-4 w-4" />
-                <span>Pay ${(pendingPopupBooking.totalAmount || 0).toFixed(2)} Now</span>
+                <span>Pay €{(pendingPopupBooking.totalAmount || 0).toFixed(2)} Now</span>
               </button>
             </div>
 

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { useCareConnect } from '@/context/useCareConnect';
 import {
   Wallet,
   Building2,
@@ -113,6 +114,7 @@ const statusBadgeClass = (status: string) => {
 };
 
 export default function CaregiverWalletPage() {
+  const { realtimeVersion } = useCareConnect();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
@@ -176,6 +178,12 @@ export default function CaregiverWalletPage() {
       loadWallet();
     }
   }, []);
+
+  useEffect(() => {
+    if (realtimeVersion > 0) {
+      loadWallet();
+    }
+  }, [realtimeVersion]);
 
   const showNotice = (type: 'success' | 'error', msg: string) => {
     setToast({ type, msg });

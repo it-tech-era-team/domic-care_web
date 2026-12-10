@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { verifyRequestSession } from "@/lib/supabase-auth";
-import { getWalletPolicy } from "@/lib/wallet-service";
+import { getWalletPolicy, backfillMissingStripeFees } from "@/lib/wallet-service";
 import { stripe } from "@/lib/stripe";
 
 export const dynamic = "force-dynamic";
@@ -139,7 +139,7 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // 3. Bookings + earnings breakdown
+    // 3. Bookings + earnings breakdown (backfill any missing Stripe processing fees)
     const { data: earnings } = await supabase
       .from("caregiver_earnings")
       .select(`
@@ -158,6 +158,11 @@ export async function GET(req: NextRequest) {
       `)
       .eq("caregiver_id", user.id)
       .order("created_at", { ascending: false });
+
+    await backfillMissingStripeFees(earnings || []);
+    resolvedSummary.stripe_fees_deducted_cents = (earnings || [])
+      .filter((e: any) => e.status !== "refunded")
+      .reduce((sum: number, e: any) => sum + (e.stripe_fee_cents || 0), 0);
 
     // 4. Payouts (including failed payouts with friendly messages & retry eligibility)
     const { data: payouts } = await supabase

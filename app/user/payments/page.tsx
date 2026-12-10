@@ -35,7 +35,7 @@ interface FamilyPaymentItem {
 }
 
 export default function FamilyPaymentsPage() {
-  const { approveJobCompletion, reportJobIssue } = useCareConnect();
+  const { approveJobCompletion, reportJobIssue, realtimeVersion } = useCareConnect();
   const [loading, setLoading] = useState(true);
   const [payments, setPayments] = useState<FamilyPaymentItem[]>([]);
   const [totalPaidEUR, setTotalPaidEUR] = useState(0);
@@ -60,7 +60,7 @@ export default function FamilyPaymentsPage() {
 
   useEffect(() => {
     loadPayments();
-  }, []);
+  }, [realtimeVersion]);
 
   const pendingApprovals = payments.filter((p) => p.needsCompletionApproval);
 

@@ -13,7 +13,7 @@ import {
 export default function AdminDashboard() {
   const {
     currentUser, caregivers, bookings, adminLogs, approveCaregiver,
-    rejectCaregiver, services, addService, deleteService
+    rejectCaregiver, services, addService, deleteService, realtimeVersion
   } = useCareConnect();
 
   // Selected Caregiver for Document Review Modal
@@ -79,7 +79,7 @@ export default function AdminDashboard() {
         }
       })
       .catch(() => {});
-  }, []);
+  }, [realtimeVersion]);
 
   const donutSegments = useMemo(() => {
     const denom = Math.max(1, totalUsersCount);

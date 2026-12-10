@@ -77,6 +77,19 @@ export default function Sidebar({ role }: SidebarProps) {
 
   const activeMenuItems = menuItems[role] || [];
 
+  const formatNotifTime = (iso?: string) => {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    const diffSec = Math.max(0, Math.floor((Date.now() - d.getTime()) / 1000));
+    let rel = 'Just now';
+    if (diffSec >= 60 && diffSec < 3600) rel = `${Math.floor(diffSec / 60)}m ago`;
+    else if (diffSec >= 3600 && diffSec < 86400) rel = `${Math.floor(diffSec / 3600)}h ago`;
+    else if (diffSec >= 86400) rel = `${Math.floor(diffSec / 86400)}d ago`;
+    const exact = d.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    return `${rel} • ${exact}`;
+  };
+
   return (
     <>
       {/* Mobile Top Header */}
@@ -331,6 +344,11 @@ export default function Sidebar({ role }: SidebarProps) {
                       )}
                     </div>
                     <p className={`text-[11px] leading-relaxed ${n.isRead ? 'text-slate-400' : 'text-slate-600'}`}>{n.message}</p>
+                    {n.createdAt && (
+                      <p className="text-[10px] font-semibold text-slate-400 pt-0.5">
+                        {formatNotifTime(n.createdAt)}
+                      </p>
+                    )}
                   </div>
                 ))}
               </div>

@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useCareConnect } from '@/context/useCareConnect';
 import {
   Euro,
   TrendingUp,
@@ -35,6 +36,7 @@ const statusBadge = (status: string) => {
 };
 
 export default function AdminWalletPage() {
+  const { realtimeVersion } = useCareConnect();
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<any | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -97,7 +99,7 @@ export default function AdminWalletPage() {
 
   useEffect(() => {
     loadAdminWallet();
-  }, []);
+  }, [realtimeVersion]);
 
   const handleSavePolicy = async () => {
     try {
@@ -265,20 +267,21 @@ export default function AdminWalletPage() {
       {/* 10 Admin Overview KPI Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
         {[
-          { label: 'Total Booking Revenue', val: fmtCents(ov.totalBookingRevenueCents) },
-          { label: 'Platform Commission (12%)', val: fmtCents(ov.totalPlatformCommissionCents), accent: 'text-blue-700' },
-          { label: 'Total Caregiver Earnings', val: fmtCents(ov.totalCaregiverEarningsCents), accent: 'text-emerald-700' },
-          { label: 'Total Stripe Fees', val: fmtCents(ov.totalStripeFeesCents) },
-          { label: 'Total Transfers', val: fmtCents(ov.totalTransfersCents) },
-          { label: 'Total Bank Payouts', val: fmtCents(ov.totalBankPayoutsCents), accent: 'text-teal-700' },
-          { label: 'Pending Payouts', val: fmtCents(ov.pendingPayoutsCents), accent: 'text-amber-700' },
-          { label: 'Failed Payouts', val: fmtCents(ov.failedPayoutsCents), accent: 'text-rose-700' },
-          { label: 'Total Refunds', val: fmtCents(ov.totalRefundsCents), accent: 'text-rose-700' },
-          { label: 'Net Platform Revenue', val: fmtCents(ov.netPlatformRevenueCents), accent: 'text-indigo-700' },
+          { label: 'Total Booking Revenue', sub: 'Gross paid bookings', val: fmtCents(ov.totalBookingRevenueCents) },
+          { label: 'Gross Commission (12%)', sub: 'DomiCare platform fee', val: fmtCents(ov.totalPlatformCommissionCents), accent: 'text-blue-700' },
+          { label: 'Total Caregiver Earnings', sub: 'Net caregiver share', val: fmtCents(ov.totalCaregiverEarningsCents), accent: 'text-emerald-700' },
+          { label: 'Total Stripe Fees', sub: 'Card processing fees', val: fmtCents(ov.totalStripeFeesCents) },
+          { label: 'Total Transfers', sub: 'Sent to Stripe Connect', val: fmtCents(ov.totalTransfersCents) },
+          { label: 'Total Bank Payouts', sub: 'Paid to caregiver banks', val: fmtCents(ov.totalBankPayoutsCents), accent: 'text-teal-700' },
+          { label: 'Pending Payouts', sub: 'In transit to banks', val: fmtCents(ov.pendingPayoutsCents), accent: 'text-amber-700' },
+          { label: 'Failed Payouts', sub: 'Requires retry/bank fix', val: fmtCents(ov.failedPayoutsCents), accent: 'text-rose-700' },
+          { label: 'Total Refunds', sub: 'Returned to families', val: fmtCents(ov.totalRefundsCents), accent: 'text-rose-700' },
+          { label: 'Active Escrow Held', sub: 'Awaiting job approval', val: fmtCents(ov.activeEscrowCents || 0), accent: 'text-indigo-700' },
         ].map((c) => (
           <div key={c.label} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
             <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">{c.label}</p>
             <p className={`mt-2 text-xl font-black ${c.accent || 'text-slate-900'}`}>{c.val}</p>
+            <p className="mt-0.5 text-[10px] font-semibold text-slate-400">{c.sub}</p>
           </div>
         ))}
       </div>

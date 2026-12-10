@@ -20,7 +20,7 @@ interface ClientProps {
 
 export default function CaregiverClient({ id }: ClientProps) {
   const router = useRouter();
-  const { caregivers, requestBooking, createConversation, bookings } = useCareConnect();
+  const { caregivers, requestBooking, createConversation, bookings, realtimeVersion } = useCareConnect();
 
   // Active / latest booking for this caregiver
   const latestBooking = (bookings || [])
@@ -109,7 +109,7 @@ export default function CaregiverClient({ id }: ClientProps) {
     return () => {
       active = false;
     };
-  }, [id]);
+  }, [id, realtimeVersion]);
 
   const handleMessageCaregiver = async () => {
     if (!caregiver) return;

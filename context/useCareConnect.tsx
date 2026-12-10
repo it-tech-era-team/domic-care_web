@@ -167,12 +167,14 @@ interface CareConnectContextType {
   caregiverFilters: any;
   updateCaregiverFilters: (filters: any) => Promise<void>;
   refreshData: () => Promise<void>;
+  realtimeVersion: number;
 }
 
 const CareConnectContext = createContext<CareConnectContextType | undefined>(undefined);
 
 export const CareConnectProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [currentUser, setCurrentUserState] = useState<UserProfile | null>(null);
+  const [realtimeVersion, setRealtimeVersion] = useState(0);
   const [authLoading, setAuthLoading] = useState<boolean>(true);
   const [caregiverFilters, setCaregiverFiltersState] = useState<any>({ isActive: false });
   const [caregivers, setCaregivers] = useState<CaregiverProfile[]>([]);
@@ -385,18 +387,27 @@ export const CareConnectProvider: React.FC<{ children: React.ReactNode }> = ({ c
     const scheduleRealtimeRefresh = () => {
       if (realtimeDebounce) clearTimeout(realtimeDebounce);
       realtimeDebounce = setTimeout(() => {
+        setRealtimeVersion((v) => v + 1);
         refreshData(currentUser);
       }, 300);
     };
 
-    // Supabase Realtime subscriptions for instant updates across bookings, notifications, messages, and caregiver verification
+    // Supabase Realtime subscriptions for instant updates across ALL core tables
     const channel = supabase
       .channel(`domiccare-realtime-${currentUser.id}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'bookings' }, scheduleRealtimeRefresh)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications', filter: `user_id=eq.${currentUser.id}` }, scheduleRealtimeRefresh)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, scheduleRealtimeRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'conversations' }, scheduleRealtimeRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'reviews' }, scheduleRealtimeRefresh)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'caregiver_profiles' }, scheduleRealtimeRefresh)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'caregiver_documents' }, scheduleRealtimeRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'caregiver_earnings' }, scheduleRealtimeRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'stripe_transfers' }, scheduleRealtimeRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'stripe_payouts' }, scheduleRealtimeRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'caregiver_wallet_transactions' }, scheduleRealtimeRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, scheduleRealtimeRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'admin_logs' }, scheduleRealtimeRefresh)
       .subscribe();
 
     const interval = setInterval(performSyncCheck, 10000);
@@ -914,6 +925,7 @@ export const CareConnectProvider: React.FC<{ children: React.ReactNode }> = ({ c
         updateUserProfile,
         caregiverFilters,
         updateCaregiverFilters,
+        realtimeVersion,
       }}
     >
       {children}
