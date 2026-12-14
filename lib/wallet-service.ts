@@ -828,3 +828,111 @@ export async function upsertPayoutFromWebhook(
     );
   }
 }
+
+/**
+ * Pulls recent Stripe Connect payouts (including automatic daily payouts) directly from Stripe
+ * into stripe_payouts and caregiver_wallet_transactions idempotently, so TOTAL WITHDRAWALS
+ * and Transaction History stay accurate even if a Connect webhook was missed.
+ */
+export async function syncCaregiverStripePayouts(
+  caregiverId: string,
+  stripeAccountId: string
+): Promise<number> {
+  if (!stripeAccountId || !process.env.STRIPE_SECRET_KEY || process.env.STRIPE_SECRET_KEY.includes("dummy")) {
+    return 0;
+  }
+
+  try {
+    const supabase = createServerSupabaseClient();
+    const list = await stripe.payouts.list({ limit: 25 }, { stripeAccount: stripeAccountId });
+    if (!list.data || list.data.length === 0) return 0;
+
+    let syncedCount = 0;
+    for (const payout of list.data) {
+      const isFailed = payout.status === "failed" || payout.status === "canceled";
+      const mappedFailure = isFailed
+        ? mapStripePayoutFailure(payout.failure_code, payout.failure_message)
+        : null;
+
+      const { data: payoutRow } = await supabase
+        .from("stripe_payouts")
+        .upsert(
+          {
+            caregiver_id: caregiverId,
+            stripe_account_id: stripeAccountId,
+            stripe_payout_id: payout.id,
+            amount_cents: payout.amount,
+            currency: (payout.currency || SETTLEMENT_CURRENCY).toLowerCase(),
+            status: payout.status as any,
+            method: payout.method || "standard",
+            arrival_date: payout.arrival_date
+              ? new Date(payout.arrival_date * 1000).toISOString()
+              : null,
+            failure_code: payout.failure_code || null,
+            failure_message: payout.failure_message || null,
+            friendly_failure_message: mappedFailure?.friendlyMessage || null,
+            is_retryable: mappedFailure?.isRetryable || false,
+            created_at: payout.created
+              ? new Date(payout.created * 1000).toISOString()
+              : new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "stripe_payout_id" }
+        )
+        .select("id")
+        .maybeSingle();
+
+      const txnStatus =
+        payout.status === "paid"
+          ? "completed"
+          : isFailed
+          ? "failed"
+          : "processing";
+
+      const { data: existingTxn } = await supabase
+        .from("caregiver_wallet_transactions")
+        .select("id, status")
+        .eq("stripe_reference_id", payout.id)
+        .eq("type", "payout")
+        .maybeSingle();
+
+      if (existingTxn) {
+        if (existingTxn.status !== txnStatus) {
+          await supabase
+            .from("caregiver_wallet_transactions")
+            .update({
+              status: txnStatus,
+              failure_code: payout.failure_code || null,
+              failure_message: mappedFailure?.friendlyMessage || null,
+            })
+            .eq("id", existingTxn.id);
+        }
+      } else {
+        await supabase.from("caregiver_wallet_transactions").insert({
+          caregiver_id: caregiverId,
+          payout_id: payoutRow?.id || null,
+          type: "payout",
+          direction: "debit",
+          amount_cents: payout.amount,
+          currency: (payout.currency || SETTLEMENT_CURRENCY).toLowerCase(),
+          status: txnStatus,
+          stripe_reference_id: payout.id,
+          failure_code: payout.failure_code || null,
+          failure_message: mappedFailure?.friendlyMessage || null,
+          description: payout.automatic
+            ? `Automatic bank payout via Stripe Connect (${payout.id})`
+            : `Bank payout via Stripe Connect (${payout.id})`,
+          created_at: payout.created
+            ? new Date(payout.created * 1000).toISOString()
+            : new Date().toISOString(),
+        });
+      }
+      syncedCount++;
+    }
+
+    return syncedCount;
+  } catch (err: any) {
+    console.warn("[syncCaregiverStripePayouts] Could not sync Stripe payouts:", err?.message);
+    return 0;
+  }
+}

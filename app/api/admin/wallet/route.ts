@@ -1,14 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
-import { verifyRequestSession } from "@/lib/supabase-auth";
-import { getWalletPolicy, backfillMissingStripeFees } from "@/lib/wallet-service";
+import { verifyRequestSessionDetails, setAuthCookies } from "@/lib/supabase-auth";
+import {
+  getWalletPolicy,
+  backfillMissingStripeFees,
+  syncCaregiverStripePayouts,
+} from "@/lib/wallet-service";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   try {
-    const user = await verifyRequestSession(req);
-    if (!user || user.role !== "admin") {
+    const { user, refreshedTokens } = await verifyRequestSessionDetails(req);
+    if (!user) {
+      return NextResponse.json({ error: "Session expired. Please log in again." }, { status: 401 });
+    }
+    if (user.role !== "admin") {
       return NextResponse.json({ error: "Forbidden: Admin access required" }, { status: 403 });
     }
 
@@ -18,6 +25,16 @@ export async function GET(req: NextRequest) {
 
     const supabase = createServerSupabaseClient();
     const policy = await getWalletPolicy();
+
+    // Sync any automatic/missed Stripe Connect payouts for connected caregivers first
+    const { data: connectAccountsPre } = await supabase
+      .from("caregiver_stripe_accounts")
+      .select("caregiver_id, stripe_account_id");
+    await Promise.all(
+      (connectAccountsPre || [])
+        .filter((ca: any) => ca.stripe_account_id)
+        .map((ca: any) => syncCaregiverStripePayouts(ca.caregiver_id, ca.stripe_account_id))
+    );
 
     // Fetch all financial datasets
     const [
@@ -148,7 +165,7 @@ export async function GET(req: NextRequest) {
       };
     });
 
-    return NextResponse.json({
+    const response = NextResponse.json({
       currency: "EUR",
       policy,
       overview: {
@@ -169,6 +186,19 @@ export async function GET(req: NextRequest) {
       failedPayouts: (payouts || []).filter((p) => p.status === "failed" || p.status === "canceled"),
       disputesAndRefunds: (earnings || []).filter((e) => e.status === "refunded" || e.status === "disputed"),
     });
+
+    if (refreshedTokens) {
+      setAuthCookies(
+        response,
+        refreshedTokens.accessToken,
+        refreshedTokens.refreshToken,
+        refreshedTokens.role,
+        refreshedTokens.expiresIn,
+        req
+      );
+    }
+
+    return response;
   } catch (err: any) {
     console.error("[GET /api/admin/wallet]", err);
     return NextResponse.json({ error: err?.message || "Internal server error" }, { status: 500 });

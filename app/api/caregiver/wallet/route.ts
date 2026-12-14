@@ -1,33 +1,44 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
-import { verifyRequestSession } from "@/lib/supabase-auth";
-import { getWalletPolicy, backfillMissingStripeFees } from "@/lib/wallet-service";
+import { verifyRequestSessionDetails, setAuthCookies } from "@/lib/supabase-auth";
+import {
+  getWalletPolicy,
+  backfillMissingStripeFees,
+  syncCaregiverStripePayouts,
+} from "@/lib/wallet-service";
 import { stripe } from "@/lib/stripe";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   try {
-    const user = await verifyRequestSession(req);
-    if (!user || user.role !== "caregiver") {
+    const { user, refreshedTokens } = await verifyRequestSessionDetails(req);
+    if (!user) {
+      return NextResponse.json({ error: "Session expired. Please log in again." }, { status: 401 });
+    }
+    if (user.role !== "caregiver") {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
     const supabase = createServerSupabaseClient();
     const policy = await getWalletPolicy();
 
-    // 1. Server-computed wallet summary via atomic RPC
-    const { data: summaryRows } = await supabase.rpc("get_caregiver_wallet_summary", {
-      p_caregiver_id: user.id,
-    });
-    const summary = Array.isArray(summaryRows) ? summaryRows[0] : summaryRows;
-
-    // 2. Stripe Connect account status
+    // 1. Stripe Connect account status (sync any automatic/missed Stripe payouts first)
     const { data: connectAccount } = await supabase
       .from("caregiver_stripe_accounts")
       .select("*")
       .eq("caregiver_id", user.id)
       .maybeSingle();
+
+    if (connectAccount?.stripe_account_id) {
+      await syncCaregiverStripePayouts(user.id, connectAccount.stripe_account_id);
+    }
+
+    // 2. Server-computed wallet summary via atomic RPC
+    const { data: summaryRows } = await supabase.rpc("get_caregiver_wallet_summary", {
+      p_caregiver_id: user.id,
+    });
+    const summary = Array.isArray(summaryRows) ? summaryRows[0] : summaryRows;
 
     // Sync live Stripe Connect balance when connected so available balance matches Stripe
     const resolvedSummary = summary || {
@@ -171,6 +182,14 @@ export async function GET(req: NextRequest) {
       .eq("caregiver_id", user.id)
       .order("created_at", { ascending: false });
 
+    // Ensure total_withdrawals_cents always reflects all paid Stripe payouts
+    const paidWithdrawalsCents = (payouts || [])
+      .filter((p: any) => p.status === "paid")
+      .reduce((sum: number, p: any) => sum + (p.amount_cents || 0), 0);
+    if (paidWithdrawalsCents > (resolvedSummary.total_withdrawals_cents || 0)) {
+      resolvedSummary.total_withdrawals_cents = paidWithdrawalsCents;
+    }
+
     // 5. Append-only transaction history
     const { data: transactions } = await supabase
       .from("caregiver_wallet_transactions")
@@ -179,7 +198,7 @@ export async function GET(req: NextRequest) {
       .order("created_at", { ascending: false })
       .limit(100);
 
-    return NextResponse.json({
+    const response = NextResponse.json({
       currency: "EUR",
       policy,
       summary: resolvedSummary,
@@ -197,6 +216,19 @@ export async function GET(req: NextRequest) {
       payouts: payouts || [],
       transactions: transactions || [],
     });
+
+    if (refreshedTokens) {
+      setAuthCookies(
+        response,
+        refreshedTokens.accessToken,
+        refreshedTokens.refreshToken,
+        refreshedTokens.role,
+        refreshedTokens.expiresIn,
+        req
+      );
+    }
+
+    return response;
   } catch (err: any) {
     console.error("[GET /api/caregiver/wallet]", err);
     return NextResponse.json({ error: err?.message || "Internal server error" }, { status: 500 });
