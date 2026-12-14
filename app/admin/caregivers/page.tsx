@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import StructuredAddressView from "@/components/StructuredAddressView";
+import ModalPortal from "@/components/ModalPortal";
 
 import {
   Search,
@@ -792,7 +793,8 @@ export default function AdminCaregiversPage() {
       {/* ========================================================= */}
 
       {selectedCaregiver && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6">
+        <ModalPortal>
+          <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6">
 
           {/* Backdrop */}
           <div
@@ -1387,6 +1389,7 @@ export default function AdminCaregiversPage() {
           </div>
 
         </div>
+        </ModalPortal>
       )}
 
       {/* ========================================================= */}
@@ -1394,7 +1397,8 @@ export default function AdminCaregiversPage() {
       {/* ========================================================= */}
 
       {showDeleteModal && selectedCaregiver && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+        <ModalPortal>
+          <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4">
 
           <div
             onClick={() => {
@@ -1452,11 +1456,13 @@ export default function AdminCaregiversPage() {
           </div>
 
         </div>
+        </ModalPortal>
       )}
 
       {/* ================= DOCUMENT PREVIEW MODAL ================= */}
       {previewDoc && (
-        <div className="fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-md flex items-center justify-center p-4 animate-fade-in">
+        <ModalPortal>
+          <div className="fixed inset-0 z-[10010] bg-slate-900/60 backdrop-blur-md flex items-center justify-center p-4 animate-fade-in">
           <div className="bg-white rounded-3xl border border-slate-100 max-w-3xl w-full p-6 space-y-5 shadow-2xl relative max-h-[90vh] flex flex-col">
             
             {/* Header */}
@@ -1565,6 +1571,7 @@ export default function AdminCaregiversPage() {
 
           </div>
         </div>
+        </ModalPortal>
       )}
 
     </div>

@@ -361,6 +361,11 @@ export default function SearchCaregivers() {
                             <span className="font-heading font-black text-base text-slate-900 leading-none">
                               {cg.fullName}
                             </span>
+                            {cg.jobTitle && (
+                              <span className="rounded-full bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
+                                {cg.jobTitle}
+                              </span>
+                            )}
                             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
                               <CheckCircle2 className="h-3 w-3" /> Verified
                             </span>

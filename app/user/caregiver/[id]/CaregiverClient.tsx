@@ -306,6 +306,32 @@ export default function CaregiverClient({ id }: ClientProps) {
 
               <div className="grid grid-cols-2 gap-4 border-t border-slate-200 pt-4 text-xs">
                 <div>
+                  <span className="block text-slate-500 font-bold uppercase tracking-wider text-[10px]">Job Title / Role</span>
+                  <span className="block font-semibold text-slate-900 mt-0.5">{caregiver.jobTitle || 'Caregiver'}</span>
+                </div>
+                <div>
+                  <span className="block text-slate-500 font-bold uppercase tracking-wider text-[10px]">Preferred Working Hours</span>
+                  <span className="block font-semibold text-slate-900 mt-0.5">{caregiver.preferredWorkingHours || 'Flexible'}</span>
+                </div>
+                {caregiver.serviceLocation && (
+                  <div className="col-span-2">
+                    <span className="block text-slate-500 font-bold uppercase tracking-wider text-[10px]">Service Coverage Area</span>
+                    <span className="block font-semibold text-slate-900 mt-0.5">{caregiver.serviceLocation}</span>
+                  </div>
+                )}
+                {caregiver.languagesSpoken && caregiver.languagesSpoken.length > 0 && (
+                  <div className="col-span-2">
+                    <span className="block text-slate-500 font-bold uppercase tracking-wider text-[10px] mb-1">Languages Spoken</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {caregiver.languagesSpoken.map((lang: string) => (
+                        <span key={lang} className="rounded-lg bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-[11px] font-bold text-slate-700">
+                          {lang}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                <div>
                   <span className="block text-slate-500 font-bold uppercase tracking-wider text-[10px]">Gender</span>
                   <span className="block font-semibold text-slate-900 mt-0.5">{caregiver.gender}</span>
                 </div>

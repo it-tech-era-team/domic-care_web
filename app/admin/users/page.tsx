@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { formatBookingDateRange, formatBookingTimeRange } from "@/lib/booking-date";
+import ModalPortal from "@/components/ModalPortal";
 
 import {
   Search,
@@ -566,7 +567,8 @@ export default function AdminUsersPage() {
       {/* ========================================================= */}
 
       {selectedUser && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6">
+        <ModalPortal>
+          <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6">
 
           {/* Backdrop */}
           <div
@@ -879,6 +881,7 @@ export default function AdminUsersPage() {
           </div>
 
         </div>
+        </ModalPortal>
       )}
 
       {/* ========================================================= */}
@@ -886,7 +889,8 @@ export default function AdminUsersPage() {
       {/* ========================================================= */}
 
       {showDeleteModal && selectedUser && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+        <ModalPortal>
+          <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4">
 
           <div
             onClick={() => setShowDeleteModal(false)}
@@ -943,6 +947,7 @@ export default function AdminUsersPage() {
           </div>
 
         </div>
+        </ModalPortal>
       )}
 
     </div>

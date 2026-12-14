@@ -4,6 +4,8 @@ import React, { useState, useEffect } from 'react';
 import { useCareConnect } from '@/context/useCareConnect';
 import MediaPicker from '@/components/MediaPicker';
 import LanguageSettingsCard from '@/components/LanguageSettingsCard';
+import InternationalPhoneInput from '@/components/InternationalPhoneInput';
+import { isValidE164 } from '@/lib/validation';
 import {
   User, Mail, Phone, Lock, Eye, EyeOff, ShieldCheck,
   AlertCircle, CheckCircle2, Shield
@@ -53,6 +55,11 @@ export default function AdminProfilePage() {
 
     if (!fullName.trim() || !phone.trim()) {
       setFormError('Full Name and Phone Number are strictly required.');
+      return;
+    }
+
+    if (!isValidE164(phone)) {
+      setFormError('Please enter a valid international mobile phone number.');
       return;
     }
 
@@ -208,17 +215,15 @@ export default function AdminProfilePage() {
                 <label htmlFor="phone" className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
                   Phone Number <span className="text-red-500 font-black">*</span>
                 </label>
-                <div className="relative">
-                  <Phone className="absolute top-3.5 left-3.5 h-4.5 w-4.5 text-blue-600" />
-                  <input
-                    type="tel"
-                    id="phone"
-                    required
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 pl-10 pr-3.5 py-3 text-xs sm:text-sm font-semibold text-slate-900 placeholder-slate-400 focus:border-blue-600 focus:outline-none transition-all"
-                  />
-                </div>
+                <InternationalPhoneInput
+                  id="phone"
+                  required
+                  value={phone}
+                  onChange={(val) => {
+                    setPhone(val);
+                    if (formError) setFormError('');
+                  }}
+                />
               </div>
 
             </div>

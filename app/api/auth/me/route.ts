@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifyRequestSessionDetails, verifyRequestSession, setAuthCookies, clearAuthCookies } from "@/lib/supabase-auth";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
+import { normalizePhoneE164 } from "@/lib/validation";
 import bcrypt from "bcryptjs";
 
 export async function GET(req: NextRequest) {
@@ -48,11 +49,40 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: "Phone number is strictly required." }, { status: 400 });
     }
 
+    let normalizedPhone: string | undefined;
+    if (phone !== undefined) {
+      const phoneCheck = normalizePhoneE164(phone);
+      if (!phoneCheck.valid) {
+        return NextResponse.json(
+          { error: phoneCheck.error || "Please enter a valid international mobile phone number." },
+          { status: 400 }
+        );
+      }
+      normalizedPhone = phoneCheck.e164;
+    }
+
     if (avatarUrl !== undefined && !avatarUrl.trim()) {
       return NextResponse.json({ error: "Profile avatar is strictly required." }, { status: 400 });
     }
 
     const supabase = createServerSupabaseClient();
+
+    if (normalizedPhone) {
+      const { data: existingPhoneUser } = await supabase
+        .from("profiles")
+        .select("id")
+        .eq("phone", normalizedPhone)
+        .eq("is_deleted", false)
+        .neq("id", user.id)
+        .maybeSingle();
+
+      if (existingPhoneUser) {
+        return NextResponse.json(
+          { error: "This phone number is already registered to another account." },
+          { status: 409 }
+        );
+      }
+    }
 
     // Prepare updates for profiles table
     const updates: any = {
@@ -60,7 +90,7 @@ export async function PATCH(req: NextRequest) {
     };
 
     if (fullName !== undefined) updates.full_name = fullName.trim();
-    if (phone !== undefined) updates.phone = phone.trim();
+    if (normalizedPhone !== undefined) updates.phone = normalizedPhone;
     if (avatarUrl !== undefined) updates.avatar_url = avatarUrl.trim();
 
     // Update password in Auth and password_hash in profiles if provided

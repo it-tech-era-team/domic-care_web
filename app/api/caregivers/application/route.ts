@@ -3,6 +3,7 @@ import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { verifyRequestSession } from "@/lib/supabase-auth";
 import { apiSuccess, apiError } from "@/lib/api-response";
 import { sendCaregiverApplicationPendingEmail } from "@/lib/email";
+import { validateVerificationDocuments } from "@/lib/validation";
 
 export async function POST(req: NextRequest) {
   try {
@@ -34,21 +35,18 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 3. Check uploaded documents (CNIC / Identity Card is required for initial verification)
+    // 3. Check uploaded documents (Strict AND rule: ID Card AND >= 1 Supporting Document)
     const { data: uploadedDocs } = await supabase
       .from("caregiver_documents")
       .select("id, document_type, status")
       .eq("caregiver_id", user.id);
 
-    const hasCnic = (uploadedDocs || []).some((d: any) =>
-      (d.document_type || "").toLowerCase().includes("cnic") ||
-      (d.document_type || "").toLowerCase().includes("identity")
-    );
-
-    if (!hasCnic) {
+    const docCheck = validateVerificationDocuments(uploadedDocs || []);
+    if (!docCheck.valid) {
       return apiError(
-        "CNIC_REQUIRED",
-        "CNIC / Identity Card document is required before submitting for verification.",
+        "VERIFICATION_DOCS_INCOMPLETE",
+        docCheck.error ||
+          "Both a Government ID Card AND at least one Supporting Document are required before submitting for verification.",
         400
       );
     }

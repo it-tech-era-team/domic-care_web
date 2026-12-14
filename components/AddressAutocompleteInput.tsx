@@ -48,6 +48,7 @@ export default function AddressAutocompleteInput({
   const [isLoading, setIsLoading] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const skipNextFetchRef = useRef(false);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -60,17 +61,26 @@ export default function AddressAutocompleteInput({
   }, []);
 
   useEffect(() => {
+    if (skipNextFetchRef.current) {
+      skipNextFetchRef.current = false;
+      return;
+    }
+
     if (!value || value.trim().length < 2) {
       setSuggestions([]);
       setIsOpen(false);
       return;
     }
 
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
         setIsLoading(true);
         const lang = getActiveLanguage();
-        const res = await fetch(`/api/location/autocomplete?q=${encodeURIComponent(value.trim())}&lang=${lang}`);
+        const res = await fetch(
+          `/api/location/autocomplete?q=${encodeURIComponent(value.trim())}&lang=${encodeURIComponent(lang)}`,
+          { signal: controller.signal }
+        );
         if (res.ok) {
           const json = await res.json();
           const items: AddressSuggestion[] = json.data || [];
@@ -79,26 +89,33 @@ export default function AddressAutocompleteInput({
             setIsOpen(true);
           }
         }
-      } catch (err) {
-        console.warn("[AddressAutocompleteInput] Fetch error:", err);
+      } catch (err: any) {
+        if (err?.name !== 'AbortError') {
+          console.warn("[AddressAutocompleteInput] Fetch error:", err);
+        }
       } finally {
         setIsLoading(false);
       }
     }, 350);
 
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [value]);
 
   const handleSelect = (item: AddressSuggestion) => {
+    skipNextFetchRef.current = true;
     onChange(item.displayName);
     if (onSelectSuggestion) {
       onSelectSuggestion(item);
     }
+    setSuggestions([]);
     setIsOpen(false);
   };
 
   return (
-    <div ref={containerRef} className={`relative ${className}`}>
+    <div ref={containerRef} translate="no" className={`relative notranslate ${className}`}>
       <div className="relative">
         {showIcon && (
           <MapPin className="absolute top-3.5 left-3.5 h-4.5 w-4.5 text-blue-600 pointer-events-none" />

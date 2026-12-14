@@ -270,11 +270,19 @@ export default function Sidebar({ role }: SidebarProps) {
           </button>
 
           {/* Need Support Section */}
-          <div className="pt-2 border-t border-white/15">
-            <div className="flex items-center justify-between px-1 mb-1">
+          <div className="pt-2 border-t border-white/15 space-y-1.5">
+            <div className="flex items-center justify-between px-1">
               <span className="text-[10px] font-bold uppercase tracking-wider text-blue-200">Need Support?</span>
               <HelpCircle className="h-3.5 w-3.5 text-blue-300" />
             </div>
+            <Link
+              href="/contact"
+              onClick={() => setIsOpen(false)}
+              className="flex items-center justify-center gap-2 rounded-xl px-2.5 py-2 text-xs font-extrabold text-blue-900 bg-white hover:bg-blue-50 transition-all shadow-xs"
+            >
+              <HelpCircle className="h-3.5 w-3.5 text-blue-600 shrink-0" />
+              <span>Contact Support</span>
+            </Link>
             <a
               href="mailto:support@domiccare.com"
               className="flex items-center gap-2 rounded-xl px-2.5 py-1.5 text-xs text-blue-100 bg-white/10 hover:bg-white/20 hover:text-white border border-white/15 transition-all group"

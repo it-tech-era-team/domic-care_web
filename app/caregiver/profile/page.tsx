@@ -6,6 +6,15 @@ import { useCareConnect } from '@/context/useCareConnect';
 import MediaPicker from '@/components/MediaPicker';
 import CaregiverBankDetailsForm from '@/components/CaregiverBankDetailsForm';
 import LanguageSettingsCard, { getActiveLanguage } from '@/components/LanguageSettingsCard';
+import DeleteAccountCard from '@/components/DeleteAccountCard';
+import InternationalPhoneInput from '@/components/InternationalPhoneInput';
+import {
+  CAREGIVER_JOB_TITLE_PRESETS,
+  CAREGIVER_LANGUAGE_OPTIONS,
+  PREFERRED_HOURS_OPTIONS,
+  isValidE164,
+  validateVerificationDocuments,
+} from '@/lib/validation';
 import AddressAutocompleteInput from '@/components/AddressAutocompleteInput';
 import { formatStructuredAddress, parseStructuredAddress } from '@/lib/address';
 import { uploadMediaToStorage } from '@/lib/storage';
@@ -95,6 +104,11 @@ export default function CaregiverProfilePage() {
       return;
     }
 
+    if (!isValidE164(accountPhone)) {
+      setAccountError('Please enter a valid international mobile phone number.');
+      return;
+    }
+
     if (accountPassword || accountConfirmPassword) {
       if (accountPassword !== accountConfirmPassword) {
         setAccountError('New password and confirm password do not match.');
@@ -170,6 +184,16 @@ export default function CaregiverProfilePage() {
 
   // Step 1: Personal Details
   const [bio, setBio] = useState(existingProfile?.bio || '');
+  const [jobTitle, setJobTitle] = useState(existingProfile?.jobTitle || 'Caregiver');
+  const [languagesSpoken, setLanguagesSpoken] = useState<string[]>(
+    existingProfile?.languagesSpoken && existingProfile.languagesSpoken.length > 0
+      ? existingProfile.languagesSpoken
+      : ['English']
+  );
+  const [serviceLocation, setServiceLocation] = useState(existingProfile?.serviceLocation || '');
+  const [preferredWorkingHours, setPreferredWorkingHours] = useState(
+    existingProfile?.preferredWorkingHours || 'Flexible / On-Demand'
+  );
   const [gender, setGender] = useState(existingProfile?.gender || 'Female');
   const [dob, setDob] = useState(existingProfile?.dob || '1990-01-01');
   const initialParsedAddr = parseStructuredAddress(existingProfile?.address || '');
@@ -327,6 +351,10 @@ export default function CaregiverProfilePage() {
             setExperienceYears(p.experienceYears || 2);
             setHourlyRate(p.hourlyRate && p.hourlyRate > 0 ? p.hourlyRate : 25);
             if (p.services && p.services.length > 0) setSelectedServices(p.services);
+            setJobTitle(p.jobTitle || 'Caregiver');
+            if (Array.isArray(p.languagesSpoken)) setLanguagesSpoken(p.languagesSpoken);
+            setServiceLocation(p.serviceLocation || '');
+            setPreferredWorkingHours(p.preferredWorkingHours || '');
             if (p.availability) setAvailability(normalizeAvailability(p.availability));
             setDocuments(p.documents || []);
           }
@@ -384,11 +412,12 @@ export default function CaregiverProfilePage() {
       return null;
     }
     if (targetStep === 3) {
-      const hasCnic = documents.some(
-        (d) => d.type.toLowerCase().includes('cnic') || d.type.toLowerCase().includes('identity')
-      );
-      if (!hasCnic) {
-        return 'CNIC / Identity Card is required before submitting for verification.';
+      const docCheck = validateVerificationDocuments(documents);
+      if (!docCheck.valid) {
+        return (
+          docCheck.error ||
+          'Both a Government ID Card AND at least one Supporting Document are required before submitting.'
+        );
       }
       return null;
     }
@@ -506,15 +535,21 @@ export default function CaregiverProfilePage() {
       documents: finalDocs,
     };
 
-    const success = await submitCaregiverApplication(updatedData);
-    setIsProfSubmitting(false);
-
-    if (success) {
-      setIsProfSaved(true);
-      setTimeout(() => {
-        setIsProfSaved(false);
-        router.push('/caregiver/dashboard');
-      }, 1800);
+    try {
+      const success = await submitCaregiverApplication(updatedData);
+      if (success) {
+        setIsProfSaved(true);
+        setTimeout(() => {
+          setIsProfSaved(false);
+          router.push('/caregiver/dashboard');
+        }, 1800);
+      } else {
+        setProfError('Application submission failed. Please ensure your bio (30+ chars), ID Card, and at least one Supporting Document are uploaded, then try again.');
+      }
+    } catch (err: any) {
+      setProfError(err?.message || 'Unable to submit application right now. Please check your connection and try again.');
+    } finally {
+      setIsProfSubmitting(false);
     }
   };
 
@@ -547,30 +582,38 @@ export default function CaregiverProfilePage() {
       apartment,
     });
 
-    await updateCaregiverProfile({
-      bio: fullBio,
-      experienceYears: Number(experienceYears),
-      hourlyRate: Number(hourlyRate),
-      gender,
-      dob,
-      address: formattedAddress,
-      city,
-      latitude: latitude ?? 0,
-      longitude: longitude ?? 0,
-      services: selectedServices,
-      availability,
-    });
-
-    setIsProfileInfoSaving(false);
-    setIsProfileInfoSaved(true);
-    setTimeout(() => setIsProfileInfoSaved(false), 3000);
+    try {
+      await updateCaregiverProfile({
+        bio: fullBio,
+        jobTitle: jobTitle.trim() || 'Caregiver',
+        languagesSpoken,
+        serviceLocation: serviceLocation.trim(),
+        preferredWorkingHours: preferredWorkingHours.trim(),
+        experienceYears: Number(experienceYears),
+        hourlyRate: Number(hourlyRate),
+        gender,
+        dob,
+        address: formattedAddress,
+        city,
+        latitude: latitude ?? 0,
+        longitude: longitude ?? 0,
+        services: selectedServices,
+        availability,
+      });
+      setIsProfileInfoSaved(true);
+      setTimeout(() => setIsProfileInfoSaved(false), 3000);
+    } catch (err: any) {
+      setAccountError(err?.message || 'Network error while saving profile details. Please try again.');
+    } finally {
+      setIsProfileInfoSaving(false);
+    }
   };
 
   const DOC_SLOTS = [
-    { type: 'CNIC / Identity Card', label: 'CNIC / Identity Card', required: true, hint: 'Government-issued national ID card (Required for verification)' },
-    { type: 'Nursing License', label: 'Nursing License', required: false, hint: 'Optional: Registered nursing or medical license' },
-    { type: 'Care Certificate', label: 'Care Certificate', required: false, hint: 'Optional: Elderly care or first-aid certification' },
-    { type: 'Degree / Diploma', label: 'Degree / Diploma', required: false, hint: 'Optional: Healthcare degree or training diploma' },
+    { type: 'CNIC / Identity Card', label: 'CNIC / Identity Card', required: true, category: 'id' as const, hint: 'Government-issued national ID card (Mandatory)' },
+    { type: 'Nursing License', label: 'Nursing License', required: false, category: 'supporting' as const, hint: 'Supporting credential: Registered nursing or medical license' },
+    { type: 'Care Certificate', label: 'Care Certificate', required: false, category: 'supporting' as const, hint: 'Supporting credential: Elderly care, CPR, or first-aid certification' },
+    { type: 'Degree / Diploma', label: 'Degree / Diploma', required: false, category: 'supporting' as const, hint: 'Supporting credential: Healthcare degree or training diploma' },
   ];
 
   const handleSetDocSlot = (docType: string, fileUrl: string) => {
@@ -733,17 +776,15 @@ export default function CaregiverProfilePage() {
                   <label htmlFor="accountPhone" className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
                     Phone Number <span className="text-red-500 font-black">*</span>
                   </label>
-                  <div className="relative">
-                    <Phone className="absolute top-3.5 left-3.5 h-4.5 w-4.5 text-blue-600" />
-                    <input
-                      type="tel"
-                      id="accountPhone"
-                      required
-                      value={accountPhone}
-                      onChange={(e) => setAccountPhone(e.target.value)}
-                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 pl-10 pr-3.5 py-3 text-xs sm:text-sm font-semibold text-slate-900 placeholder-slate-400 focus:border-blue-600 focus:outline-none transition-all"
-                    />
-                  </div>
+                  <InternationalPhoneInput
+                    id="accountPhone"
+                    required
+                    value={accountPhone}
+                    onChange={(val) => {
+                      setAccountPhone(val);
+                      if (accountError) setAccountError('');
+                    }}
+                  />
                 </div>
 
               </div>
@@ -833,6 +874,78 @@ export default function CaregiverProfilePage() {
                     placeholder="e.g. CPR Certified, Licensed Practical Nurse (LPN), Alzheimer Care Specialization"
                     className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
                   />
+                </div>
+
+                {/* Phase 2: Job Title / Role, Service Location & Preferred Working Hours */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">Job Title / Role *</label>
+                    <input
+                      type="text"
+                      list="caregiver-job-title-presets"
+                      required
+                      value={jobTitle}
+                      onChange={(e) => setJobTitle(e.target.value)}
+                      placeholder="e.g. Caregiver, Nursing Assistant, Elderly Care"
+                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
+                    />
+                    <datalist id="caregiver-job-title-presets">
+                      {CAREGIVER_JOB_TITLE_PRESETS.map((preset) => (
+                        <option key={preset} value={preset} />
+                      ))}
+                    </datalist>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">Preferred Working Hours</label>
+                    <select
+                      value={preferredWorkingHours}
+                      onChange={(e) => setPreferredWorkingHours(e.target.value)}
+                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
+                    >
+                      {PREFERRED_HOURS_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt}>{opt}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">Service Location / Coverage Area</label>
+                  <input
+                    type="text"
+                    value={serviceLocation}
+                    onChange={(e) => setServiceLocation(e.target.value)}
+                    placeholder="e.g. Sofia Center, Lozenets & surrounding 15 km"
+                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">Languages Spoken</label>
+                  <div className="flex flex-wrap gap-2">
+                    {CAREGIVER_LANGUAGE_OPTIONS.map((lang) => {
+                      const active = languagesSpoken.includes(lang);
+                      return (
+                        <button
+                          key={lang}
+                          type="button"
+                          onClick={() =>
+                            setLanguagesSpoken((prev) =>
+                              prev.includes(lang) ? prev.filter((l) => l !== lang) : [...prev, lang]
+                            )
+                          }
+                          className={`rounded-xl px-3 py-1.5 text-xs font-bold border transition-all cursor-pointer ${
+                            active
+                              ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                              : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-blue-50 hover:text-blue-700'
+                          }`}
+                        >
+                          {active ? '✓ ' : '+ '}{lang}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
                 <div className="space-y-2">
@@ -1045,6 +1158,11 @@ export default function CaregiverProfilePage() {
             <LanguageSettingsCard />
           </div>
 
+          {/* Danger Zone — Delete Account */}
+          <div className="pt-4 border-t border-slate-100">
+            <DeleteAccountCard />
+          </div>
+
         </div>
       )}
 
@@ -1230,14 +1348,44 @@ export default function CaregiverProfilePage() {
               </div>
             )}
 
-            {/* Step 3: Verification Documents (4 Clean Horizontal Rows — Direct Upload Button, No Dropdown) */}
-            {step === 3 && (
+            {/* Step 3: Verification Documents (Strict AND: ID Card + >= 1 Supporting Document) */}
+            {step === 3 && (() => {
+              const docCheck = validateVerificationDocuments(documents);
+              return (
               <div className="space-y-5">
                 <div className="border-b border-slate-200 pb-2.5 flex flex-wrap items-center justify-between gap-2">
                   <h3 className="font-heading font-black text-base text-slate-900">
                     Step 3: Verification Credentials
                   </h3>
-                  <span className="text-[11px] font-bold text-blue-600">CNIC required • Other 3 optional (add anytime)</span>
+                  <span className="text-[11px] font-bold text-blue-600">Required: ID Card AND at least 1 Supporting Document</span>
+                </div>
+
+                {/* Live 2-Requirement Readiness Banner */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className={`rounded-xl border px-3.5 py-2.5 flex items-center gap-2.5 text-xs font-bold ${
+                    docCheck.hasIdDocument
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      : 'bg-rose-50 border-rose-200 text-rose-800'
+                  }`}>
+                    {docCheck.hasIdDocument ? (
+                      <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                    ) : (
+                      <AlertCircle className="h-4 w-4 text-rose-500 shrink-0" />
+                    )}
+                    <span>1. Government ID Card (Required)</span>
+                  </div>
+                  <div className={`rounded-xl border px-3.5 py-2.5 flex items-center gap-2.5 text-xs font-bold ${
+                    docCheck.hasSupportingDocument
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      : 'bg-rose-50 border-rose-200 text-rose-800'
+                  }`}>
+                    {docCheck.hasSupportingDocument ? (
+                      <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                    ) : (
+                      <AlertCircle className="h-4 w-4 text-rose-500 shrink-0" />
+                    )}
+                    <span>2. At least 1 Supporting Document (Required)</span>
+                  </div>
                 </div>
 
                 <div className="divide-y divide-slate-200 border border-slate-200 rounded-2xl bg-white overflow-hidden shadow-2xs">
@@ -1268,7 +1416,7 @@ export default function CaregiverProfilePage() {
                               {slot.required ? (
                                 <span className="text-[10px] font-extrabold text-rose-600 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-full">Required</span>
                               ) : (
-                                <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full">Optional</span>
+                                <span className="text-[10px] font-extrabold text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-full">Supporting (1+ Required)</span>
                               )}
                               {existingDoc && (
                                 <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border uppercase tracking-wider ${
@@ -1345,7 +1493,8 @@ export default function CaregiverProfilePage() {
                   })}
                 </div>
               </div>
-            )}
+              );
+            })()}
 
             {/* Stepper Control Buttons */}
             <div className="flex justify-between items-center border-t border-slate-200 pt-6">

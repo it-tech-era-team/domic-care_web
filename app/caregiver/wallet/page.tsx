@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { useCareConnect } from '@/context/useCareConnect';
+import ModalPortal from '@/components/ModalPortal';
 import {
   Wallet,
   Building2,
@@ -786,7 +787,8 @@ export default function CaregiverWalletPage() {
 
       {/* Retry Payout Confirmation Modal */}
       {confirmRetryPayout && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+        <ModalPortal>
+          <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
           <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl">
             <h3 className="text-lg font-black text-slate-900">Confirm Payout Retry</h3>
             <p className="mt-2 text-xs font-medium text-slate-600">
@@ -809,11 +811,13 @@ export default function CaregiverWalletPage() {
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
 
       {/* Printable Receipt Modal */}
       {receiptData && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+        <ModalPortal>
+          <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
           <div className="w-full max-w-lg rounded-3xl bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
@@ -863,11 +867,13 @@ export default function CaregiverWalletPage() {
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
 
       {/* Payout & Wallet Status Help Guide Modal */}
       {showPayoutGuide && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+        <ModalPortal>
+          <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
           <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl space-y-5">
             <div className="flex items-start justify-between gap-4 border-b border-slate-100 pb-4">
               <div>
@@ -957,6 +963,7 @@ export default function CaregiverWalletPage() {
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
     </div>
   );

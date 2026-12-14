@@ -4,6 +4,8 @@ import React, { useState } from 'react';
 import { Montserrat, Inter, Caveat } from 'next/font/google';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
+import InternationalPhoneInput from '@/components/InternationalPhoneInput';
+import { isValidE164 } from '@/lib/validation';
 import { AlertCircle, ArrowRight, Check, ChevronDown, Clock, Headset, Loader2, Mail, MapPin, Phone, Send, ShieldCheck, Users } from 'lucide-react';
 
 const heading = Montserrat({ subsets: ['latin'], variable: '--font-heading', weight: ['500', '600', '700', '800'] });
@@ -35,17 +37,23 @@ const CONTACTS = [
 ];
 
 export default function ContactPage() {
+  const [phone, setPhone] = useState('');
   const [message, setMessage] = useState('');
   const [status, setStatus] = useState<'idle' | 'sending' | 'sent'>('idle');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const onSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (!isValidE164(phone)) {
+      setErrorMessage('Please enter a valid international mobile phone number.');
+      return;
+    }
     setStatus('sending');
     setErrorMessage(null);
 
     const form = e.currentTarget;
     const formData = new FormData(form);
+    formData.set('phone', phone);
 
     try {
       const response = await fetch(`https://formspree.io/f/${EMAIL}`, {
@@ -59,6 +67,7 @@ export default function ContactPage() {
       if (response.ok) {
         setStatus('sent');
         form.reset();
+        setPhone('');
         setMessage('');
       } else {
         const data = await response.json().catch(() => null);
@@ -234,7 +243,16 @@ export default function ContactPage() {
 
                   <div>
                     <label htmlFor="phone" className={labelCls}>Phone Number <span className="text-red-500">*</span></label>
-                    <input id="phone" name="phone" type="tel" required autoComplete="tel" placeholder="Your phone number" className={inputCls} />
+                    <input type="hidden" name="phone" value={phone} />
+                    <InternationalPhoneInput
+                      id="phone"
+                      required
+                      value={phone}
+                      onChange={(val) => {
+                        setPhone(val);
+                        if (errorMessage) setErrorMessage(null);
+                      }}
+                    />
                   </div>
 
                   <div>

@@ -4,8 +4,10 @@ import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import Navbar from '@/components/Navbar';
+import InternationalPhoneInput from '@/components/InternationalPhoneInput';
 import { useCareConnect, Role } from '@/context/useCareConnect';
-import { Home, Stethoscope, ArrowRight, CheckCircle2, Zap, Clock, MapPin, PhoneCall, ShieldCheck, UserCheck, Eye, EyeOff } from 'lucide-react';
+import { validateEmail, validatePasswordStrength, isValidE164 } from '@/lib/validation';
+import { Home, Stethoscope, ArrowRight, CheckCircle2, Zap, Clock, MapPin, PhoneCall, ShieldCheck, UserCheck, Eye, EyeOff, Loader2, AlertCircle } from 'lucide-react';
 
 export default function GetStarted() {
   const router = useRouter();
@@ -18,24 +20,60 @@ export default function GetStarted() {
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [formError, setFormError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const pwCheck = validatePasswordStrength(password);
 
   const handleRoleSelect = (role: Role) => {
     setSelectedRole(role);
+    setFormError('');
     setStep(2);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!fullName || !email || !phone || !password) return;
+    if (isSubmitting) return;
+    setFormError('');
 
-    const success = await signupUser(fullName, email, phone, password, selectedRole);
+    if (!fullName.trim()) {
+      setFormError('Full name is required.');
+      return;
+    }
 
-    if (success) {
-      if (selectedRole === 'user') {
-        router.push('/user/dashboard');
+    const emailCheck = validateEmail(email);
+    if (!emailCheck.valid) {
+      setFormError(emailCheck.error || 'Please enter a valid email address.');
+      return;
+    }
+
+    if (!isValidE164(phone)) {
+      setFormError('Please enter a valid international mobile phone number.');
+      return;
+    }
+
+    if (!pwCheck.valid) {
+      setFormError(pwCheck.error || 'Please choose a stronger password.');
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const success = await signupUser(fullName.trim(), emailCheck.normalized, phone, password, selectedRole);
+
+      if (success) {
+        if (selectedRole === 'user') {
+          router.push('/user/dashboard');
+        } else {
+          router.push('/caregiver/profile');
+        }
       } else {
-        router.push('/caregiver/profile');
+        setFormError('Registration could not be completed. Please review your details and try again.');
       }
+    } catch (err: any) {
+      setFormError(err?.message || 'Network error while creating your account. Please try again.');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -297,16 +335,15 @@ export default function GetStarted() {
 
                     <div className="space-y-1">
                       <label htmlFor="phone" className="block text-xs font-bold text-slate-700">
-                        Phone Number
+                        Mobile Phone Number (International)
                       </label>
-                      <input
-                        type="tel"
-                        id="phone"
-                        required
+                      <InternationalPhoneInput
                         value={phone}
-                        onChange={(e) => setPhone(e.target.value)}
-                        placeholder="+92 300 1234567"
-                        className="w-full rounded-2xl border border-slate-200 bg-slate-50/80 px-3.5 py-2.5 text-xs text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none focus:ring-4 focus:ring-blue-600/10 transition-all"
+                        onChange={(val) => {
+                          setPhone(val);
+                          setFormError('');
+                        }}
+                        required
                       />
                     </div>
 
@@ -320,8 +357,11 @@ export default function GetStarted() {
                           id="password"
                           required
                           value={password}
-                          onChange={(e) => setPassword(e.target.value)}
-                          placeholder="Create a password"
+                          onChange={(e) => {
+                            setPassword(e.target.value);
+                            setFormError('');
+                          }}
+                          placeholder="Create a strong password"
                           className="w-full rounded-2xl border border-slate-200 bg-slate-50/80 pl-3.5 pr-10 py-2.5 text-xs text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none focus:ring-4 focus:ring-blue-600/10 transition-all"
                         />
                         <button
@@ -334,7 +374,29 @@ export default function GetStarted() {
                           {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                         </button>
                       </div>
+                      {password.length > 0 && (
+                        <div className="grid grid-cols-2 gap-1 pt-1.5 text-[10px] font-semibold">
+                          {[
+                            { ok: pwCheck.rules.minLength, label: '8+ characters' },
+                            { ok: pwCheck.rules.hasUpper, label: 'Uppercase (A-Z)' },
+                            { ok: pwCheck.rules.hasLower, label: 'Lowercase (a-z)' },
+                            { ok: pwCheck.rules.hasNumber, label: 'Number (0-9)' },
+                            { ok: pwCheck.rules.hasSpecial, label: 'Special (!@#$)' },
+                          ].map((r) => (
+                            <span key={r.label} className={r.ok ? 'text-emerald-600' : 'text-slate-400'}>
+                              {r.ok ? '✓' : '○'} {r.label}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
+
+                    {formError && (
+                      <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] font-bold text-rose-700">
+                        <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                        <span>{formError}</span>
+                      </div>
+                    )}
 
                     <div className="flex items-start gap-2 py-1">
                       <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0 mt-0.5" />
@@ -345,10 +407,12 @@ export default function GetStarted() {
 
                     <button
                       type="submit"
-                      className="w-full flex items-center justify-center gap-2 rounded-2xl bg-blue-600 py-3 text-sm font-bold text-white hover:bg-blue-700 shadow-lg shadow-blue-500/25 transition-all cursor-pointer hover:scale-[1.01]"
+                      disabled={isSubmitting}
+                      className="w-full flex items-center justify-center gap-2 rounded-2xl bg-blue-600 py-3 text-sm font-bold text-white hover:bg-blue-700 shadow-lg shadow-blue-500/25 transition-all cursor-pointer hover:scale-[1.01] disabled:opacity-60 disabled:cursor-not-allowed"
                     >
-                      <span>Create Account</span>
-                      <ArrowRight className="h-4.5 w-4.5" />
+                      {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                      <span>{isSubmitting ? 'Creating Account...' : 'Create Account'}</span>
+                      {!isSubmitting && <ArrowRight className="h-4.5 w-4.5" />}
                     </button>
                   </form>
                 </div>

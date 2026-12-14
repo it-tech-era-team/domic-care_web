@@ -1,6 +1,7 @@
 import nodemailer from "nodemailer";
 import path from "path";
 import fs from "fs";
+import { buildAppFirstEmailLink } from "./deep-links";
 
 const SMTP_HOST = process.env.SMTP_HOST || "smtp.hostinger.com";
 const SMTP_PORT = Number(process.env.SMTP_PORT || 465);
@@ -200,7 +201,7 @@ export async function sendWelcomeEmail({
   to,
   fullName,
   roleTitle = "Family Member",
-  loginUrl = `${APP_URL}/login`,
+  loginUrl = buildAppFirstEmailLink("/login", APP_URL),
 }: {
   to: string;
   fullName: string;
@@ -300,7 +301,7 @@ export async function sendClientPaymentReceiptEmail({
   platformFee,
   totalAmount,
   bookingId,
-  dashboardUrl = `${APP_URL}/user/bookings`,
+  dashboardUrl = buildAppFirstEmailLink("/user/bookings", APP_URL),
 }: {
   to: string;
   userName: string;
@@ -396,7 +397,7 @@ export async function sendCaregiverPaymentReceivedEmail({
   location,
   caregiverPayout,
   bookingId,
-  dashboardUrl = `${APP_URL}/caregiver/bookings`,
+  dashboardUrl = buildAppFirstEmailLink("/caregiver/bookings", APP_URL),
 }: {
   to: string;
   caregiverName: string;
@@ -487,7 +488,7 @@ export async function sendBookingRequestReceivedToCaregiverEmail({
   estimatedPayout,
   notes,
   bookingId,
-  dashboardUrl = `${APP_URL}/caregiver/bookings`,
+  dashboardUrl = buildAppFirstEmailLink("/caregiver/bookings", APP_URL),
 }: {
   to: string;
   caregiverName: string;
@@ -569,7 +570,7 @@ export async function sendBookingRequestConfirmationToFamilyEmail({
   location,
   totalAmount,
   bookingId,
-  dashboardUrl = `${APP_URL}/user/bookings`,
+  dashboardUrl = buildAppFirstEmailLink("/user/bookings", APP_URL),
 }: {
   to: string;
   userName: string;
@@ -646,7 +647,7 @@ export async function sendBookingAcceptedByCaregiverEmail({
   location,
   totalAmount,
   bookingId,
-  dashboardUrl = `${APP_URL}/user/bookings`,
+  dashboardUrl = buildAppFirstEmailLink("/user/bookings", APP_URL),
 }: {
   to: string;
   userName: string;
@@ -695,7 +696,7 @@ export async function sendBookingAcceptedByCaregiverEmail({
 export async function sendCaregiverApplicationPendingEmail({
   to,
   fullName,
-  profileUrl = `${APP_URL}/caregiver/profile`,
+  profileUrl = buildAppFirstEmailLink("/caregiver/profile", APP_URL),
 }: {
   to: string;
   fullName: string;

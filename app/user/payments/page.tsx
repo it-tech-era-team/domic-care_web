@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { useCareConnect } from '@/context/useCareConnect';
+import ModalPortal from '@/components/ModalPortal';
 import { formatCurrency } from '@/lib/currency';
 import {
   CreditCard,
@@ -213,7 +214,8 @@ export default function FamilyPaymentsPage() {
 
       {/* Report Issue Modal */}
       {issueBookingId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+        <ModalPortal>
+          <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
           <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-black text-slate-900">Report Job Completion Issue</h3>
@@ -248,11 +250,13 @@ export default function FamilyPaymentsPage() {
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
 
       {/* Family Payment Receipt Modal */}
       {selectedReceipt && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+        <ModalPortal>
+          <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
           <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
@@ -285,6 +289,7 @@ export default function FamilyPaymentsPage() {
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
     </div>
   );

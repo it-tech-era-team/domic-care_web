@@ -1,0 +1,17 @@
+{
+  "applinks": {
+    "apps": [],
+    "details": [
+      {
+        "appID": "REPLACE_WITH_APPLE_TEAM_ID.com.domiccare",
+        "paths": [
+          "/open-app*",
+          "/user/bookings*",
+          "/caregiver/bookings*",
+          "/caregiver/profile*",
+          "/reset-password*"
+        ]
+      }
+    ]
+  }
+}

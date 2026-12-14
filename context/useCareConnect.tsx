@@ -20,6 +20,10 @@ export interface CaregiverProfile {
   fullName: string;
   avatarUrl: string;
   bio: string;
+  jobTitle?: string;
+  languagesSpoken?: string[];
+  serviceLocation?: string;
+  preferredWorkingHours?: string;
   experienceYears: number;
   hourlyRate: number;
   gender: string;
@@ -473,11 +477,14 @@ export const CareConnectProvider: React.FC<{ children: React.ReactNode }> = ({ c
   };
 
   const signupUser = async (fullName: string, email: string, phone: string, password: string, role: Role): Promise<boolean> => {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 25000);
     try {
       const res = await fetch('/api/auth/signup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ fullName, email, phone, password, role }),
+        signal: controller.signal,
       });
 
       if (res.ok) {
@@ -489,9 +496,15 @@ export const CareConnectProvider: React.FC<{ children: React.ReactNode }> = ({ c
         showToast('Registration Failed', data.error || 'Failed to create user', 'error');
         return false;
       }
-    } catch (err) {
-      showToast('Registration Error', 'Failed to connect to sign-up server', 'error');
+    } catch (err: any) {
+      const msg =
+        err?.name === 'AbortError'
+          ? 'Request timed out. Please check your internet connection and try again.'
+          : 'Failed to connect to sign-up server. Please try again.';
+      showToast('Registration Error', msg, 'error');
       return false;
+    } finally {
+      clearTimeout(timeoutId);
     }
   };
 
@@ -775,12 +788,15 @@ export const CareConnectProvider: React.FC<{ children: React.ReactNode }> = ({ c
   };
 
   const submitCaregiverApplication = async (data: Omit<CaregiverProfile, 'id' | 'approvalStatus' | 'rating' | 'reviewsCount'>): Promise<boolean> => {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 25000);
     try {
       // First update the profile details
       const updateRes = await fetch('/api/caregivers/profile', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(data),
+        signal: controller.signal,
       });
 
       if (!updateRes.ok) {
@@ -792,6 +808,7 @@ export const CareConnectProvider: React.FC<{ children: React.ReactNode }> = ({ c
       // Then submit the application to reset status to pending
       const submitRes = await fetch('/api/caregivers/application', {
         method: 'POST',
+        signal: controller.signal,
       });
 
       if (!submitRes.ok) {
@@ -803,10 +820,16 @@ export const CareConnectProvider: React.FC<{ children: React.ReactNode }> = ({ c
       showToast('Application Submitted', 'Admin will review your verification details shortly.', 'success');
       await refreshData();
       return true;
-    } catch (err) {
+    } catch (err: any) {
       console.error('Application submission failed:', err);
-      showToast('Submission Error', 'An error occurred while saving your application.', 'error');
+      const msg =
+        err?.name === 'AbortError'
+          ? 'Request timed out while submitting your application. Please try again.'
+          : 'An error occurred while saving your application. Please check your connection.';
+      showToast('Submission Error', msg, 'error');
       return false;
+    } finally {
+      clearTimeout(timeoutId);
     }
   };
 

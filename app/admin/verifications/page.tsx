@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { formatCurrency } from "@/lib/currency";
+import ModalPortal from "@/components/ModalPortal";
 
 interface CaregiverDocument {
   id: string;
@@ -308,7 +309,8 @@ export default function AdminVerificationsPage() {
 
       {/* Reject Modal */}
       {showRejectModal && selectedCaregiver && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs">
+        <ModalPortal>
+          <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs">
           <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl border border-slate-100 space-y-4">
             <div className="flex justify-between items-center">
               <h3 className="text-lg font-black text-slate-900">Reject Application</h3>
@@ -359,6 +361,7 @@ export default function AdminVerificationsPage() {
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
     </div>
   );

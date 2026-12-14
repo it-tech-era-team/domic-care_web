@@ -1,6 +1,10 @@
 import { NextRequest } from "next/server";
 import { apiSuccess, apiError } from "@/lib/api-response";
 import { getGoogleMapsServerKey, parseGoogleAddressComponents } from "@/lib/google-maps";
+import {
+  resolveLocationSearchParams,
+  buildPlacesAutocompletePayload,
+} from "@/lib/location-helper";
 
 export const dynamic = "force-dynamic";
 
@@ -8,9 +12,13 @@ export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const query = searchParams.get("q")?.trim();
-    const requestedLang = searchParams.get("lang")?.toLowerCase();
-    const cookieLang = req.cookies.get("googtrans")?.value?.includes("bg") ? "bg" : "en";
-    const lang = requestedLang === "bg" || cookieLang === "bg" ? "bg" : "en";
+    const resolved = resolveLocationSearchParams({
+      query,
+      requestedLang: searchParams.get("lang"),
+      cookieLang: req.cookies.get("googtrans")?.value,
+      countryFilter: searchParams.get("country"),
+    });
+    const lang = resolved.languageCode;
 
     if (!query || query.length < 2) {
       return apiSuccess([]);
@@ -25,25 +33,21 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const payload: Record<string, any> = {
-      input: query,
-      languageCode: lang,
+    const payload = buildPlacesAutocompletePayload(query, resolved);
+
+    const fetchSuggestions = async (bodyPayload: Record<string, any>) => {
+      return fetch("https://places.googleapis.com/v1/places:autocomplete", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Goog-Api-Key": apiKey,
+        },
+        body: JSON.stringify(bodyPayload),
+        cache: "no-store",
+      });
     };
 
-    const countryFilter = searchParams.get("country")?.trim().toLowerCase();
-    if (countryFilter && /^[a-z]{2}$/.test(countryFilter)) {
-      payload.includedRegionCodes = [countryFilter.toUpperCase()];
-    }
-
-    const res = await fetch("https://places.googleapis.com/v1/places:autocomplete", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Goog-Api-Key": apiKey,
-      },
-      body: JSON.stringify(payload),
-      cache: "no-store",
-    });
+    const res = await fetchSuggestions(payload);
 
     if (!res.ok) {
       const errText = await res.text().catch(() => "");
@@ -51,7 +55,16 @@ export async function GET(req: NextRequest) {
       return apiError("LOCATION_SERVICE_ERROR", "Google Places API request failed.", 502);
     }
 
-    const json = await res.json();
+    let json = await res.json();
+    // Graceful fallback: if Bulgarian region bias yielded 0 results (e.g. non-BG Latin query while UI is BG), retry globally
+    if ((!json.suggestions || json.suggestions.length === 0) && payload.regionCode) {
+      const fallbackPayload = { ...payload };
+      delete fallbackPayload.regionCode;
+      const retryRes = await fetchSuggestions(fallbackPayload);
+      if (retryRes.ok) {
+        json = await retryRes.json();
+      }
+    }
     const suggestionsRaw = (json.suggestions || [])
       .map((s: any) => s.placePrediction)
       .filter(Boolean)

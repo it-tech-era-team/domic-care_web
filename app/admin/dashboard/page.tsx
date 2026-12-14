@@ -3,6 +3,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import Link from 'next/link';
 import { useCareConnect, CaregiverProfile } from '@/context/useCareConnect';
+import ModalPortal from '@/components/ModalPortal';
 import {
   Users, Stethoscope, Calendar, Euro,
   Check, X, Eye, Clock, Activity, AlertCircle,
@@ -653,7 +654,8 @@ export default function AdminDashboard() {
 
       {/* Document Review Drawer / Modal overlay */}
       {selectedCG && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 sm:p-6 animate-fade-in">
+        <ModalPortal>
+          <div className="fixed inset-0 z-[9999] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 sm:p-6 animate-fade-in">
           <div className="bg-white border border-slate-200 text-slate-900 rounded-3xl max-w-2xl w-full max-h-[85vh] flex flex-col shadow-2xl overflow-hidden relative">
             
             {/* Header caregiver info (Pinned Top) */}
@@ -667,7 +669,7 @@ export default function AdminDashboard() {
                 <div className="space-y-1">
                   <span className="block font-heading font-extrabold text-base text-slate-900">{selectedCG.fullName}</span>
                   <span className="block text-xs text-slate-500 font-semibold">{selectedCG.address}, {selectedCG.city}</span>
-                  <span className="block text-[11px] font-bold text-blue-600">Hourly Rate: ${selectedCG.hourlyRate}/hr • Exp: {selectedCG.experienceYears} Years</span>
+                  <span className="block text-[11px] font-bold text-blue-600">Hourly Rate: €{selectedCG.hourlyRate}/hr • Exp: {selectedCG.experienceYears} Years</span>
                 </div>
               </div>
               <button
@@ -768,11 +770,13 @@ export default function AdminDashboard() {
 
           </div>
         </div>
+        </ModalPortal>
       )}
 
       {/* Audit Logs Full Modal */}
       {showAuditLogsModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
+        <ModalPortal>
+          <div className="fixed inset-0 z-[9999] bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
           <div className="bg-white border border-slate-200 text-slate-900 rounded-3xl max-w-3xl w-full p-6 space-y-6 shadow-2xl relative max-h-[90vh] overflow-y-auto flex flex-col">
             {/* Header */}
             <div className="flex items-center justify-between border-b border-slate-200 pb-4">
@@ -824,6 +828,7 @@ export default function AdminDashboard() {
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
 
     </div>

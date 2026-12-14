@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { verifyRequestSession } from "@/lib/supabase-auth";
 import { geocodeAddressWithGoogle } from "@/lib/google-maps";
+import { sanitizeCaregiverOnboardingFields } from "@/lib/validation";
 
 export async function GET(req: NextRequest) {
   try {
@@ -16,6 +17,10 @@ export async function GET(req: NextRequest) {
       .select(`
         id,
         bio,
+        job_title,
+        languages_spoken,
+        service_location,
+        preferred_working_hours,
         experience_years,
         hourly_rate,
         gender,
@@ -76,6 +81,10 @@ export async function GET(req: NextRequest) {
         .select(`
           id,
           bio,
+          job_title,
+          languages_spoken,
+          service_location,
+          preferred_working_hours,
           experience_years,
           hourly_rate,
           gender,
@@ -168,6 +177,10 @@ export async function GET(req: NextRequest) {
       fullName: profileObj?.full_name || "",
       avatarUrl: profileObj?.avatar_url || "",
       bio: cg.bio || "",
+      jobTitle: (cg as any).job_title || "Caregiver",
+      languagesSpoken: Array.isArray((cg as any).languages_spoken) ? (cg as any).languages_spoken : [],
+      serviceLocation: (cg as any).service_location || "",
+      preferredWorkingHours: (cg as any).preferred_working_hours || "",
       experienceYears: cg.experience_years || 0,
       hourlyRate: parseFloat(cg.hourly_rate) || 0,
       gender: cg.gender || "Not Specified",
@@ -201,6 +214,10 @@ export async function PATCH(req: NextRequest) {
     const body = await req.json().catch(() => ({}));
     const {
       bio,
+      jobTitle,
+      languagesSpoken,
+      serviceLocation,
+      preferredWorkingHours,
       experienceYears,
       hourlyRate,
       gender,
@@ -222,6 +239,23 @@ export async function PATCH(req: NextRequest) {
     };
 
     if (bio !== undefined) updates.bio = bio;
+    if (
+      jobTitle !== undefined ||
+      languagesSpoken !== undefined ||
+      serviceLocation !== undefined ||
+      preferredWorkingHours !== undefined
+    ) {
+      const sanitized = sanitizeCaregiverOnboardingFields({
+        jobTitle,
+        languagesSpoken,
+        serviceLocation,
+        preferredWorkingHours,
+      });
+      if (jobTitle !== undefined) updates.job_title = sanitized.job_title;
+      if (languagesSpoken !== undefined) updates.languages_spoken = sanitized.languages_spoken;
+      if (serviceLocation !== undefined) updates.service_location = sanitized.service_location;
+      if (preferredWorkingHours !== undefined) updates.preferred_working_hours = sanitized.preferred_working_hours;
+    }
     if (experienceYears !== undefined) updates.experience_years = Number(experienceYears);
     if (hourlyRate !== undefined) updates.hourly_rate = Number(hourlyRate);
     if (gender !== undefined) updates.gender = gender;

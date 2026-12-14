@@ -13,7 +13,7 @@ const NAV_LINKS = [
   { label: 'Caregivers', href: '/get-started' },
   // { label: 'Pricing', href: '#' },
   { label: 'About Us', href: '/about' },
-  { label: 'Contact', href: '/contact' },
+  { label: 'Support', href: '/contact' },
 ];
 
 export default function Navbar() {

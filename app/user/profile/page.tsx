@@ -4,7 +4,10 @@ import React, { useState, useEffect } from 'react';
 import { useCareConnect } from '@/context/useCareConnect';
 import MediaPicker from '@/components/MediaPicker';
 import LanguageSettingsCard from '@/components/LanguageSettingsCard';
+import DeleteAccountCard from '@/components/DeleteAccountCard';
 import AddressAutocompleteInput from '@/components/AddressAutocompleteInput';
+import InternationalPhoneInput from '@/components/InternationalPhoneInput';
+import { isValidE164 } from '@/lib/validation';
 import { formatStructuredAddress, parseStructuredAddress } from '@/lib/address';
 import { User, Mail, Phone, CheckCircle2, Lock, Eye, EyeOff, ShieldCheck, AlertCircle } from 'lucide-react';
 
@@ -69,6 +72,11 @@ export default function UserProfileEdit() {
 
     if (!fullName.trim() || !phone.trim() || !address.trim()) {
       setFormError('All profile fields (Full Name, Phone Number, and Primary Care Area) are strictly required.');
+      return;
+    }
+
+    if (!isValidE164(phone)) {
+      setFormError('Please enter a valid international mobile phone number.');
       return;
     }
 
@@ -223,17 +231,15 @@ export default function UserProfileEdit() {
                 <label htmlFor="phone" className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
                   Phone Number <span className="text-red-500 font-black">*</span>
                 </label>
-                <div className="relative">
-                  <Phone className="absolute top-3.5 left-3.5 h-4.5 w-4.5 text-blue-600" />
-                  <input
-                    type="tel"
-                    id="phone"
-                    required
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 pl-10 pr-3.5 py-3 text-xs sm:text-sm font-semibold text-slate-900 placeholder-slate-400 focus:border-blue-600 focus:outline-none transition-all"
-                  />
-                </div>
+                <InternationalPhoneInput
+                  id="phone"
+                  required
+                  value={phone}
+                  onChange={(val) => {
+                    setPhone(val);
+                    if (formError) setFormError('');
+                  }}
+                />
               </div>
 
               {/* Primary Care Area (Full-Width Global Autocomplete + Labelled Structured Address Details) */}
@@ -414,6 +420,9 @@ export default function UserProfileEdit() {
 
         {/* Section 3: Language & Regional Preferences */}
         <LanguageSettingsCard />
+
+        {/* Section 4: Danger Zone — Delete Account */}
+        <DeleteAccountCard />
 
       </div>
 
