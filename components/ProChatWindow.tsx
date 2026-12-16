@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useCareConnect, Message, Conversation } from '@/context/useCareConnect';
+import { formatChatPreview } from '@/lib/booking-helpers';
 import { supabase } from '@/lib/supabase';
 import {
   Send,
@@ -313,7 +314,11 @@ export default function ProChatWindow({ role, initialConvId }: ProChatWindowProp
                     </div>
 
                     <p className="text-[11px] text-slate-600 truncate leading-tight font-medium">
-                      {conv.lastMessage || 'No messages yet.'}
+                      {conv.lastMessageType === 'image'
+                        ? (conv.lastMessageSenderId && currentUser?.id && conv.lastMessageSenderId === currentUser.id
+                            ? '📷 You sent an image'
+                            : '📷 Sent you an image')
+                        : formatChatPreview(conv.lastMessage, conv.lastMessageSenderId, currentUser?.id)}
                     </p>
 
                     {conv.bookingService && (

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { verifyRequestSession } from "@/lib/supabase-auth";
+import { isChatImageMessage } from "@/lib/booking-helpers";
 
 export async function GET(req: NextRequest) {
   try {
@@ -123,7 +124,9 @@ export async function GET(req: NextRequest) {
       const serviceName = (Array.isArray(bkServ?.services) ? bkServ?.services[0]?.name : bkServ?.services?.name) || "Care Service";
 
       // If message is a base64 string before backfill script runs, truncate it
-      let lastMsgText = msg?.message || "";
+      const rawMsgText = msg?.message || "";
+      const isImageMsg = isChatImageMessage(rawMsgText);
+      let lastMsgText = rawMsgText;
       if (lastMsgText.startsWith("data:image")) {
         lastMsgText = "📷 Photo attachment";
       }
@@ -137,6 +140,8 @@ export async function GET(req: NextRequest) {
         caregiverFullName: caregiverSubProfileObj?.full_name || "Caregiver",
         caregiverAvatar: caregiverSubProfileObj?.avatar_url || "",
         lastMessage: lastMsgText,
+        lastMessageSenderId: msg?.sender_id || null,
+        lastMessageType: isImageMsg ? "image" : "text",
         unreadCount,
         bookingStatus: bkServ?.status || null,
         bookingService: serviceName,

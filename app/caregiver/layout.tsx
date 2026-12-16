@@ -19,7 +19,7 @@ export default function CaregiverLayout({ children }: { children: React.ReactNod
     }
   }, [authLoading, currentUser]);
 
-  if (authLoading) {
+  if (authLoading && !currentUser) {
     return (
       <div className="flex h-screen items-center justify-center bg-slate-50">
         <div className="text-center space-y-4">

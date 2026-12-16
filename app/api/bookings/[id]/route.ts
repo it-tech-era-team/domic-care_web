@@ -6,6 +6,10 @@ import {
   calculateBookingSplit,
 } from "@/lib/stripe";
 import {
+  COMMITTED_BOOKING_STATUSES,
+  findOverlappingBooking,
+} from "@/lib/booking-helpers";
+import {
   recordBookingPaymentSucceeded,
   executeCaregiverTransferForBooking,
   notifyAdminsFinancialAlert,
@@ -54,6 +58,7 @@ export async function PATCH(
         caregiver_id,
         status,
         start_date,
+        end_date,
         location,
         total_amount,
         platform_fee,
@@ -97,9 +102,49 @@ export async function PATCH(
     // Determine target status
     let targetStatus = status || booking.status;
 
-    // Caregiver accepts -> set status to awaiting_payment so client can pay
-    if (isCaregiver && status === "accepted" && booking.status === "pending") {
+    // Caregiver accepts -> check for overlapping committed bookings before transitioning to awaiting_payment
+    const isCaregiverAccepting =
+      isCaregiver &&
+      booking.status === "pending" &&
+      (status === "accepted" || status === "awaiting_payment");
+
+    if (isCaregiverAccepting) {
       targetStatus = "awaiting_payment";
+
+      if (booking.start_date && booking.end_date) {
+        const { data: candidateConflicts, error: conflictError } = await supabase
+          .from("bookings")
+          .select("id, start_date, end_date, status")
+          .eq("caregiver_id", booking.caregiver_id)
+          .neq("id", booking.id)
+          .in("status", [...COMMITTED_BOOKING_STATUSES])
+          .lt("start_date", booking.end_date)
+          .gt("end_date", booking.start_date);
+
+        if (conflictError) {
+          console.error("[PATCH /api/bookings/[id]] Overlap check error:", conflictError);
+          return NextResponse.json(
+            { error: "Unable to verify schedule availability. Please try again." },
+            { status: 500 }
+          );
+        }
+
+        const overlapping = findOverlappingBooking(
+          { id: booking.id, start_date: booking.start_date, end_date: booking.end_date },
+          candidateConflicts || []
+        );
+
+        if (overlapping) {
+          return NextResponse.json(
+            {
+              error: "Your time is already booked. Please select a different slot.",
+              code: "TIME_SLOT_CONFLICT",
+              conflictingBookingId: overlapping.id,
+            },
+            { status: 409 }
+          );
+        }
+      }
     }
 
     // Caregiver marks job finished -> requires Family approval before funds transfer

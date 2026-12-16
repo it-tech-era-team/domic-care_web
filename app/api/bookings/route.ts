@@ -163,9 +163,12 @@ export async function POST(req: NextRequest) {
     const hours = Math.max(0.5, (endMs - startMs) / (1000 * 60 * 60));
 
     const pricing = calculatePricing(hours, hourlyRate);
-    const finalTotalAmount = Number(totalAmount || pricing.totalAmount);
-    const finalPlatformFee = Number(platformFee || pricing.platformFee);
-    const finalCaregiverPayout = Number(caregiverPayout || pricing.caregiverPayout);
+    // Authoritative server-side EUR pricing:
+    // Family pays exact hours * hourlyRate (€0 platform fee added on top).
+    // 12% platform commission is deducted from caregiver payout on settlement.
+    const finalTotalAmount = pricing.totalAmount;
+    const finalPlatformFee = pricing.platformFee;
+    const finalCaregiverPayout = pricing.caregiverPayout;
 
     // 3. Insert booking
     const { data: booking, error: insertError } = await supabase

@@ -95,6 +95,8 @@ export interface Conversation {
   caregiverFullName: string;
   caregiverAvatar: string;
   lastMessage?: string;
+  lastMessageSenderId?: string | null;
+  lastMessageType?: 'image' | 'text';
   unreadCount?: number;
   bookingStatus?: string | null;
   bookingService?: string;
@@ -176,8 +178,42 @@ interface CareConnectContextType {
 
 const CareConnectContext = createContext<CareConnectContextType | undefined>(undefined);
 
+const CACHED_USER_STORAGE_KEY = 'domiccare_session_user_v1';
+
+function readCachedUser(): UserProfile | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage.getItem(CACHED_USER_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed.id === 'string' && typeof parsed.role === 'string') {
+      return parsed as UserProfile;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedUser(user: UserProfile | null) {
+  if (typeof window === 'undefined') return;
+  try {
+    if (user) {
+      window.sessionStorage.setItem(CACHED_USER_STORAGE_KEY, JSON.stringify(user));
+    } else {
+      window.sessionStorage.removeItem(CACHED_USER_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage errors in private browsing modes
+  }
+}
+
 export const CareConnectProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [currentUser, setCurrentUserState] = useState<UserProfile | null>(null);
+  const [currentUser, setCurrentUserRaw] = useState<UserProfile | null>(null);
+  const setCurrentUserState = (user: UserProfile | null) => {
+    writeCachedUser(user);
+    setCurrentUserRaw(user);
+  };
   const [realtimeVersion, setRealtimeVersion] = useState(0);
   const [authLoading, setAuthLoading] = useState<boolean>(true);
   const [caregiverFilters, setCaregiverFiltersState] = useState<any>({ isActive: false });
@@ -297,10 +333,19 @@ export const CareConnectProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }
   };
 
-  // Hydrate session on mount
+  // Hydrate session on mount (use cached session user immediately to prevent 3-4s blocking auth spinner on reloads/nav)
   useEffect(() => {
+    const cachedUser = readCachedUser();
+    if (cachedUser) {
+      setCurrentUserRaw(cachedUser);
+      setAuthLoading(false);
+      refreshData(cachedUser).catch((e) => console.error('Background refreshData error:', e));
+    }
+
     const hydrateSession = async () => {
-      setAuthLoading(true);
+      if (!cachedUser) {
+        setAuthLoading(true);
+      }
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 12000);
       try {
@@ -310,18 +355,24 @@ export const CareConnectProvider: React.FC<{ children: React.ReactNode }> = ({ c
           if (data.user) {
             setCurrentUserState(data.user);
             setAuthLoading(false);
-            refreshData(data.user).catch((e) => console.error('Background refreshData error:', e));
+            if (!cachedUser || cachedUser.id !== data.user.id) {
+              refreshData(data.user).catch((e) => console.error('Background refreshData error:', e));
+            }
             return;
           } else {
             setCurrentUserState(null);
           }
-        } else {
+        } else if (res.status === 401 || res.status === 403) {
+          setCurrentUserState(null);
+        } else if (!cachedUser) {
           showToast('Error', 'Failed to fetch user data', 'error');
           setCurrentUserState(null);
         }
       } catch (err) {
         console.error('Session hydration failed', err);
-        setCurrentUserState(null);
+        if (!cachedUser) {
+          setCurrentUserState(null);
+        }
       } finally {
         clearTimeout(timeoutId);
         setAuthLoading(false);
