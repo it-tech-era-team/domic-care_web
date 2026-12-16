@@ -22,8 +22,8 @@ export async function POST(req: NextRequest) {
 
     const supabaseServer = createServerSupabaseClient();
 
-    // 1. Fetch profile & check active/escrow bookings in parallel
-    const [{ data: profile }, { data: activeBookings }] = await Promise.all([
+    // 1. Fetch profile, active/escrow bookings, and any historical bookings in parallel
+    const [{ data: profile }, { data: activeBookings }, { data: anyBookings }] = await Promise.all([
       supabaseServer
         .from("profiles")
         .select("id, email, role, password_hash, is_deleted")
@@ -34,6 +34,11 @@ export async function POST(req: NextRequest) {
         .select("id, status")
         .or(`user_id.eq.${user.id},caregiver_id.eq.${user.id}`)
         .in("status", ["accepted", "awaiting_family_approval"])
+        .limit(1),
+      supabaseServer
+        .from("bookings")
+        .select("id")
+        .or(`user_id.eq.${user.id},caregiver_id.eq.${user.id}`)
         .limit(1),
     ]);
 
@@ -109,12 +114,28 @@ export async function POST(req: NextRequest) {
         .eq("id", user.id);
     }
 
-    // 5. Permanently revoke Supabase Auth access (ban user & update auth email to tombstone so original email is freed)
+    // 5. Permanently revoke Supabase Auth access:
+    //    - If the user has NO historical bookings, hard-delete the auth user cleanly so Google OAuth identities
+    //      are completely removed (prevents "User is banned" on future Google Sign-In / Re-Signup).
+    //    - If historical bookings exist, preserve the anonymized profile tombstone for ledger integrity and ban
+    //      the auth tombstone (mobile Google auth handles self-deleted tombstones cleanly).
+    const hasHistoricalBookings = Boolean(anyBookings && anyBookings.length > 0);
     try {
-      await supabaseServer.auth.admin.updateUserById(user.id, {
-        email: anonymized.email,
-        ban_duration: "876000h",
-      });
+      if (!hasHistoricalBookings) {
+        const { error: deleteAuthErr } = await supabaseServer.auth.admin.deleteUser(user.id);
+        if (deleteAuthErr) {
+          console.warn("[POST /api/account/delete] Hard auth delete fallback to tombstone:", deleteAuthErr);
+          await supabaseServer.auth.admin.updateUserById(user.id, {
+            email: anonymized.email,
+            ban_duration: "876000h",
+          });
+        }
+      } else {
+        await supabaseServer.auth.admin.updateUserById(user.id, {
+          email: anonymized.email,
+          ban_duration: "876000h",
+        });
+      }
     } catch (authErr) {
       console.warn("[POST /api/account/delete] Supabase auth revoke warning:", authErr);
     }

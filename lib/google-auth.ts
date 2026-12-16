@@ -63,7 +63,7 @@ export async function findExistingProfileByUserOrEmail(userId: string, email?: s
   const supabaseAdmin = createServerSupabaseClient();
   const { data: byId } = await supabaseAdmin
     .from("profiles")
-    .select("id, email, role, full_name, avatar_url, password_hash")
+    .select("id, email, role, full_name, phone, avatar_url, password_hash, is_deleted, account_status")
     .eq("id", userId)
     .maybeSingle();
 
@@ -72,8 +72,9 @@ export async function findExistingProfileByUserOrEmail(userId: string, email?: s
   if (email) {
     const { data: byEmail } = await supabaseAdmin
       .from("profiles")
-      .select("id, email, role, full_name, avatar_url, password_hash")
-      .eq("email", email)
+      .select("id, email, role, full_name, phone, avatar_url, password_hash, is_deleted, account_status")
+      .ilike("email", email)
+      .neq("is_deleted", true)
       .maybeSingle();
     if (byEmail) return byEmail;
   }
@@ -90,17 +91,89 @@ export function isBrandNewAuthUser(authUser: User): boolean {
 
 export async function cleanupOrphanAuthUserIfNew(authUser: User) {
   try {
-    const createdAt = authUser.created_at ? new Date(authUser.created_at).getTime() : 0;
-    const isBrandNew = Date.now() - createdAt < 3 * 60 * 1000;
-    if (!isBrandNew) return;
+    if (!isBrandNewAuthUser(authUser)) return;
 
     const existing = await findExistingProfileByUserOrEmail(authUser.id, authUser.email);
-    if (existing) return;
+    // Protect brand-new email/password signups that already have a password_hash
+    if (existing?.password_hash) return;
 
     const supabaseAdmin = createServerSupabaseClient();
     await supabaseAdmin.auth.admin.deleteUser(authUser.id);
   } catch (err) {
     console.warn("[cleanupOrphanAuthUserIfNew] Warning:", err);
+  }
+}
+
+export interface VerifiedGoogleTokenInfo {
+  sub: string;
+  email: string;
+  name: string;
+  picture: string;
+}
+
+/**
+ * Verifies a Google ID token via Google's tokeninfo endpoint.
+ * Used as a fallback when Supabase rejects a previously self-deleted (tombstoned) Google user as "banned".
+ */
+export async function verifyGoogleIdTokenInfo(idToken: string): Promise<VerifiedGoogleTokenInfo | null> {
+  try {
+    const res = await fetch(
+      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`,
+      { cache: "no-store" }
+    );
+    if (!res.ok) return null;
+    const payload = await res.json();
+    const emailVerified = payload?.email_verified === true || payload?.email_verified === "true";
+    if (!payload?.sub || !payload?.email || !emailVerified) return null;
+
+    const allowedAuds = [
+      process.env.GOOGLE_CLIENT_ID,
+      process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID,
+      "234009342912-dfat0ulsf3aoigmldd72bbfh3qhf3hfk.apps.googleusercontent.com",
+    ].filter(Boolean);
+    if (allowedAuds.length > 0 && payload.aud && !allowedAuds.includes(payload.aud)) {
+      return null;
+    }
+
+    return {
+      sub: String(payload.sub),
+      email: String(payload.email).trim().toLowerCase(),
+      name: String(payload.name || payload.email.split("@")[0] || "DomicCare User"),
+      picture: String(payload.picture || ""),
+    };
+  } catch (err) {
+    console.warn("[verifyGoogleIdTokenInfo] Warning:", err);
+    return null;
+  }
+}
+
+/**
+ * Finds an auth.users record linked to a specific Google `sub` identity.
+ */
+export async function findAuthUserByGoogleSub(googleSub: string): Promise<User | null> {
+  try {
+    const supabaseAdmin = createServerSupabaseClient();
+    for (let page = 1; page <= 20; page++) {
+      const { data, error } = await supabaseAdmin.auth.admin.listUsers({
+        page,
+        perPage: 200,
+      });
+      if (error || !data?.users?.length) break;
+
+      const match = data.users.find((u) =>
+        (u.identities || []).some(
+          (ident) =>
+            ident.provider === "google" &&
+            (ident.id === googleSub || ident.identity_data?.sub === googleSub)
+        )
+      );
+      if (match) return match;
+      if (data.users.length < 200) break;
+    }
+    return null;
+  } catch (err) {
+    console.warn("[findAuthUserByGoogleSub] Warning:", err);
+    return null;
   }
 }
 
@@ -119,27 +192,29 @@ export async function ensureProfileForOAuthUser(
   const metadata = authUser.user_metadata || {};
 
   const existingProfile = await findExistingProfileByUserOrEmail(authUser.id, email);
+  const isDeletedProfile =
+    existingProfile?.is_deleted === true || existingProfile?.account_status === "deleted";
 
   const resolvedRole = forceRoleUpdate
     ? preferredRole === "caregiver"
       ? "caregiver"
       : "user"
-    : existingProfile?.role ||
+    : (!isDeletedProfile ? existingProfile?.role : undefined) ||
       (preferredRole === "caregiver" ? "caregiver" : metadata.role === "caregiver" ? "caregiver" : "user");
 
   const resolvedName =
-    existingProfile?.full_name ||
+    (!isDeletedProfile ? existingProfile?.full_name : undefined) ||
     metadata.full_name ||
     metadata.name ||
     (email ? email.split("@")[0] : "DomicCare User");
 
   const resolvedAvatar =
-    existingProfile?.avatar_url ||
+    (!isDeletedProfile ? existingProfile?.avatar_url : undefined) ||
     metadata.avatar_url ||
     metadata.picture ||
     `https://api.dicebear.com/7.x/adventurer/svg?seed=${encodeURIComponent(resolvedName)}`;
 
-  if (!existingProfile) {
+  if (!existingProfile || isDeletedProfile) {
     await supabaseAdmin.from("profiles").upsert(
       {
         id: authUser.id,
@@ -147,6 +222,7 @@ export async function ensureProfileForOAuthUser(
         full_name: resolvedName,
         avatar_url: resolvedAvatar,
         role: resolvedRole,
+        is_deleted: false,
         account_status: "active",
         ...(passwordHash ? { password_hash: passwordHash } : {}),
       },
