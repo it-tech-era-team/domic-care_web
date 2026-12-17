@@ -15,7 +15,7 @@ const script = Caveat({ subsets: ['latin'], variable: '--font-script', weight: [
 /* Replace this with your own background image (put it in /public/images) */
 const HERO_IMAGE = '/images/contact-hero.jpg';
 
-const PHONE = { label: '089 276 0944', href: 'tel:+0892760944' };
+const PHONE = { label: '+359 89 276 0944', href: 'tel:+359892760944' };
 const EMAIL = 'legal@domiccare.com';
 const MAX = 500;
 

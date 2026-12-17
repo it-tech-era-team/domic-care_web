@@ -145,7 +145,7 @@ const POPULAR_GUIDES = [
     steps: [
       'Check in-app live chat or call your caregiver directly from your dashboard.',
       'If the caregiver cannot attend, our automated backup dispatch system immediately locates qualified substitutes.',
-      'Call our 24/7 care coordinator hotline at 089 2760944 for immediate priority replacement assignment.'
+      'Call our 24/7 care coordinator hotline at +359 89 276 0944 for immediate priority replacement assignment.'
     ],
     link: '/contact'
   },
@@ -554,11 +554,11 @@ export default function HelpClient() {
               </div>
               <div className="flex items-center gap-3 shrink-0 sm:self-center">
                 <a
-                  href="tel:+0892760944"
+                  href="tel:+359892760944"
                   className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white px-4 py-2.5 text-xs sm:text-sm font-bold shadow-md shadow-amber-600/20 hover:scale-[1.02] transition-all"
                 >
                   <Phone className="h-4 w-4" />
-                  Call 089 2760944
+                  Call +359 89 276 0944
                 </a>
               </div>
             </div>
@@ -924,7 +924,7 @@ export default function HelpClient() {
                   </p>
                   <div className="mt-4 p-3 rounded-xl bg-slate-50 border border-slate-100">
                     <p className="font-heading text-lg font-bold text-blue-600">
-                      089 2760944
+                      +359 89 276 0944
                     </p>
                     <p className="text-xs text-slate-500 mt-0.5">
                       Mon – Fri, 8:00 AM – 6:00 PM (EST)
@@ -935,7 +935,7 @@ export default function HelpClient() {
                   </div>
                 </div>
                 <a
-                  href="tel:+0892760944"
+                  href="tel:+359892760944"
                   className="mt-6 w-full inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white px-4 py-2.5 text-xs sm:text-sm font-bold transition-all shadow-sm"
                 >
                   <Phone className="h-4 w-4" /> Call Now

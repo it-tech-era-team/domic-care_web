@@ -157,15 +157,18 @@ export default function GetStarted() {
 
             {/* Bottom Hotline Bar & Concentric Radar Badge */}
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pt-4 border-t border-white/15">
-              <div className="inline-flex items-center gap-3.5 bg-blue-600/50 border border-blue-400/30 rounded-2xl px-5 py-3 backdrop-blur-md text-white shadow-xl">
+              <a
+                href="tel:+359892760944"
+                className="inline-flex items-center gap-3.5 bg-blue-600/50 hover:bg-blue-600/70 border border-blue-400/30 rounded-2xl px-5 py-3 backdrop-blur-md text-white shadow-xl transition-all"
+              >
                 <div className="h-10 w-10 rounded-xl bg-blue-500 flex items-center justify-center shadow-md shrink-0">
                   <PhoneCall className="h-5 w-5 text-white" />
                 </div>
                 <div>
-                  <span className="block text-sm font-black text-white tracking-wide">+92 300 000 0000</span>
+                  <span className="block text-sm font-black text-white tracking-wide">+359 89 276 0944</span>
                   <span className="block text-[10px] text-blue-200 font-semibold">Call Now for Immediate Assistance</span>
                 </div>
-              </div>
+              </a>
 
               {/* 30 Min Arrival Radar Circle */}
               <div className="hidden sm:flex items-center gap-3">
