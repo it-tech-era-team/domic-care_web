@@ -1,7 +1,16 @@
+export const VALID_DB_BOOKING_STATUSES = [
+  "pending",
+  "awaiting_payment",
+  "accepted",
+  "awaiting_family_approval",
+  "rejected",
+  "completed",
+  "cancelled",
+] as const;
+
 export const COMMITTED_BOOKING_STATUSES = [
   "awaiting_payment",
   "accepted",
-  "in_progress",
 ] as const;
 
 export type CommittedBookingStatus = (typeof COMMITTED_BOOKING_STATUSES)[number];

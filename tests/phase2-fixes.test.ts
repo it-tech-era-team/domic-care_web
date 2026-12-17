@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { calculatePricing } from "../lib/currency.ts";
 import { calculateBookingSplitCents } from "../lib/stripe.ts";
 import {
+  VALID_DB_BOOKING_STATUSES,
+  COMMITTED_BOOKING_STATUSES,
   hasTimeRangeOverlap,
   findOverlappingBooking,
   isChatImageMessage,
@@ -127,6 +129,12 @@ test("findOverlappingBooking: blocks overlapping committed bookings and ignores 
   // 4) Empty/null status is ignored safely; normalized uppercase status is caught
   assert.equal(findOverlappingBooking(req2, [{ ...req1, status: null }]), null);
   assert.equal(findOverlappingBooking(req2, [{ ...req1, status: " AWAITING_PAYMENT " }])?.id, "req-1");
+
+  // 5) Every committed status sent to Postgres MUST be a valid booking_status enum value
+  const validSet = new Set<string>(VALID_DB_BOOKING_STATUSES);
+  for (const s of COMMITTED_BOOKING_STATUSES) {
+    assert.equal(validSet.has(s), true, `Invalid Postgres booking_status enum value: ${s}`);
+  }
 });
 
 test("isChatImageMessage & formatChatPreview: replaces Supabase Storage URLs and base64 images cleanly", () => {

@@ -166,6 +166,23 @@ export async function PATCH(
       targetStatus = "cancelled";
     }
 
+    // Client cancelling their own pending (or unpaid awaiting_payment) request
+    if (isClient && !isAdmin && status === "cancelled") {
+      if (booking.payment_status === "paid" || booking.payment_status === "transferred") {
+        return NextResponse.json(
+          { error: "Cannot cancel a paid booking directly. Please contact support." },
+          { status: 400 }
+        );
+      }
+      if (booking.status !== "pending" && booking.status !== "awaiting_payment") {
+        return NextResponse.json(
+          { error: "This request can no longer be cancelled because it has already been processed." },
+          { status: 409 }
+        );
+      }
+      targetStatus = "cancelled";
+    }
+
     // Caregiver marks job finished -> requires Family approval before funds transfer
     if (isCaregiver && !isAdmin && status === "completed") {
       targetStatus = "awaiting_family_approval";
