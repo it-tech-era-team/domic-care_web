@@ -135,16 +135,35 @@ export async function PATCH(
         );
 
         if (overlapping) {
+          const statusLabel =
+            overlapping.status === "awaiting_payment"
+              ? "Awaiting Payment"
+              : "Confirmed";
           return NextResponse.json(
             {
-              error: "Your time is already booked. Please select a different slot.",
+              error: `Your time is already booked (${statusLabel}). Please release that slot or select a different time.`,
               code: "TIME_SLOT_CONFLICT",
               conflictingBookingId: overlapping.id,
+              conflictingStatus: overlapping.status,
+              conflictingStartDate: overlapping.start_date,
+              conflictingEndDate: overlapping.end_date,
             },
             { status: 409 }
           );
         }
       }
+    }
+
+    // Caregiver releasing an unpaid awaiting_payment / pending slot is allowed;
+    // block cancelling already-paid bookings directly without refund workflow.
+    if (isCaregiver && !isAdmin && status === "cancelled") {
+      if (booking.payment_status === "paid" || booking.payment_status === "transferred") {
+        return NextResponse.json(
+          { error: "Cannot cancel a paid booking directly. Please contact support." },
+          { status: 400 }
+        );
+      }
+      targetStatus = "cancelled";
     }
 
     // Caregiver marks job finished -> requires Family approval before funds transfer

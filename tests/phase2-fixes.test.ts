@@ -108,6 +108,25 @@ test("findOverlappingBooking: blocks overlapping committed bookings and ignores 
     { id: "booking-1", start_date: "2026-12-17T20:00:00.000Z", end_date: "2026-12-17T23:00:00.000Z", status: "awaiting_payment" },
   ]);
   assert.equal(conflict?.id, "booking-1");
+
+  // Full 2-pending-requests workflow:
+  // 1) Both pending -> accepting first succeeds (null conflict)
+  const req1 = { id: "req-1", start_date: "2026-12-18T10:00:00.000Z", end_date: "2026-12-18T12:00:00.000Z", status: "pending" };
+  const req2 = { id: "req-2", start_date: "2026-12-18T10:00:00.000Z", end_date: "2026-12-18T12:00:00.000Z", status: "pending" };
+  assert.equal(findOverlappingBooking(req1, [req1, req2]), null);
+  assert.equal(findOverlappingBooking(req2, [req1, req2]), null);
+
+  // 2) Once req1 is accepted (awaiting_payment), req2 is blocked
+  const req1Accepted = { ...req1, status: "awaiting_payment" };
+  assert.equal(findOverlappingBooking(req2, [req1Accepted, req2])?.id, "req-1");
+
+  // 3) Once unpaid req1 is cancelled/released, req2 can be accepted again
+  const req1Cancelled = { ...req1, status: "cancelled" };
+  assert.equal(findOverlappingBooking(req2, [req1Cancelled, req2]), null);
+
+  // 4) Empty/null status is ignored safely; normalized uppercase status is caught
+  assert.equal(findOverlappingBooking(req2, [{ ...req1, status: null }]), null);
+  assert.equal(findOverlappingBooking(req2, [{ ...req1, status: " AWAITING_PAYMENT " }])?.id, "req-1");
 });
 
 test("isChatImageMessage & formatChatPreview: replaces Supabase Storage URLs and base64 images cleanly", () => {

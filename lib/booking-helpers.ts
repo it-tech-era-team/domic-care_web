@@ -51,7 +51,8 @@ export function findOverlappingBooking<T extends TimeSlotBooking>(
 
   for (const existing of existingBookings) {
     if (candidate.id && existing.id === candidate.id) continue;
-    if (existing.status && !committedSet.has(existing.status)) continue;
+    const normalizedStatus = (existing.status || "").trim().toLowerCase();
+    if (!normalizedStatus || !committedSet.has(normalizedStatus)) continue;
     if (
       hasTimeRangeOverlap(
         candidate.start_date,
