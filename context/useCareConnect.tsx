@@ -179,10 +179,45 @@ interface CareConnectContextType {
 const CareConnectContext = createContext<CareConnectContextType | undefined>(undefined);
 
 const CACHED_USER_STORAGE_KEY = 'domiccare_session_user_v1';
+const SESSION_EXPIRES_AT_COOKIE_NAME = 'session_expires_at';
+const ACCESS_TOKEN_KEEPALIVE_MS = 45 * 60 * 1000; // Refresh 1h Supabase access token every 45m within the 12h cap
+const PROTECTED_ROUTE_PREFIXES = ['/user', '/caregiver', '/admin'];
+
+function readSessionExpiresAtCookie(): number | null {
+  if (typeof document === 'undefined') return null;
+  try {
+    const cookies = document.cookie ? document.cookie.split(';') : [];
+    for (const part of cookies) {
+      const idx = part.indexOf('=');
+      if (idx === -1) continue;
+      const name = part.slice(0, idx).trim();
+      if (name !== SESSION_EXPIRES_AT_COOKIE_NAME) continue;
+      const raw = decodeURIComponent(part.slice(idx + 1).trim());
+      if (/^\d+$/.test(raw)) {
+        const parsed = Number(raw);
+        if (Number.isFinite(parsed) && parsed > 0) return parsed;
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function isProtectedPortalPath(pathname: string): boolean {
+  return PROTECTED_ROUTE_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+  );
+}
 
 function readCachedUser(): UserProfile | null {
   if (typeof window === 'undefined') return null;
   try {
+    const cookieExpiresAt = readSessionExpiresAtCookie();
+    if (cookieExpiresAt === null || cookieExpiresAt <= Date.now()) {
+      window.sessionStorage.removeItem(CACHED_USER_STORAGE_KEY);
+      return null;
+    }
     const raw = window.sessionStorage.getItem(CACHED_USER_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
@@ -210,10 +245,16 @@ function writeCachedUser(user: UserProfile | null) {
 
 export const CareConnectProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [currentUser, setCurrentUserRaw] = useState<UserProfile | null>(null);
+  const [sessionExpiresAt, setSessionExpiresAt] = useState<number | null>(null);
   const setCurrentUserState = (user: UserProfile | null) => {
     writeCachedUser(user);
     setCurrentUserRaw(user);
   };
+  const sessionExpiresAtRef = useRef<number | null>(null);
+  sessionExpiresAtRef.current = sessionExpiresAt;
+  const lastTokenRefreshAtRef = useRef<number>(Date.now());
+  const refreshInFlightRef = useRef<Promise<boolean> | null>(null);
+  const handlingExpiryRef = useRef<boolean>(false);
   const [realtimeVersion, setRealtimeVersion] = useState(0);
   const [authLoading, setAuthLoading] = useState<boolean>(true);
   const [caregiverFilters, setCaregiverFiltersState] = useState<any>({ isActive: false });
@@ -333,11 +374,81 @@ export const CareConnectProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }
   };
 
+  const clearClientSessionState = () => {
+    setCurrentUserState(null);
+    setSessionExpiresAt(null);
+    setCaregivers([]);
+    setBookings([]);
+    setConversations([]);
+    setMessages([]);
+    setNotifications([]);
+    setAdminLogs([]);
+  };
+
+  const handleSessionExpired = async () => {
+    if (handlingExpiryRef.current) return;
+    handlingExpiryRef.current = true;
+    try {
+      clearClientSessionState();
+      await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+      if (typeof window !== 'undefined' && isProtectedPortalPath(window.location.pathname)) {
+        window.location.replace('/login?expired=1');
+      } else {
+        showToast('Session Expired', 'Your session has expired. Please log in again.', 'info');
+      }
+    } finally {
+      handlingExpiryRef.current = false;
+    }
+  };
+
+  const refreshWebSession = async (): Promise<boolean> => {
+    const expiresAt = sessionExpiresAtRef.current ?? readSessionExpiresAtCookie();
+    if (!expiresAt || expiresAt <= Date.now()) {
+      await handleSessionExpired();
+      return false;
+    }
+
+    if (refreshInFlightRef.current) {
+      return refreshInFlightRef.current;
+    }
+
+    const promise = (async () => {
+      try {
+        const res = await fetch('/api/auth/refresh', {
+          method: 'POST',
+          cache: 'no-store',
+        });
+        if (!res.ok) return false;
+        const data = await res.json();
+        if (data.user) {
+          lastTokenRefreshAtRef.current = Date.now();
+          const nextExpiry =
+            typeof data.sessionExpiresAt === 'number'
+              ? data.sessionExpiresAt
+              : readSessionExpiresAtCookie();
+          if (nextExpiry) setSessionExpiresAt(nextExpiry);
+          return true;
+        }
+        await handleSessionExpired();
+        return false;
+      } catch {
+        return false;
+      } finally {
+        refreshInFlightRef.current = null;
+      }
+    })();
+
+    refreshInFlightRef.current = promise;
+    return promise;
+  };
+
   // Hydrate session on mount (use cached session user immediately to prevent 3-4s blocking auth spinner on reloads/nav)
   useEffect(() => {
     const cachedUser = readCachedUser();
+    const initialCookieExpiry = readSessionExpiresAtCookie();
     if (cachedUser) {
       setCurrentUserRaw(cachedUser);
+      if (initialCookieExpiry) setSessionExpiresAt(initialCookieExpiry);
       setAuthLoading(false);
       refreshData(cachedUser).catch((e) => console.error('Background refreshData error:', e));
     }
@@ -354,24 +465,30 @@ export const CareConnectProvider: React.FC<{ children: React.ReactNode }> = ({ c
           const data = await res.json();
           if (data.user) {
             setCurrentUserState(data.user);
+            const nextExpiry =
+              typeof data.sessionExpiresAt === 'number'
+                ? data.sessionExpiresAt
+                : readSessionExpiresAtCookie();
+            setSessionExpiresAt(nextExpiry);
+            lastTokenRefreshAtRef.current = Date.now();
             setAuthLoading(false);
-            if (!cachedUser || cachedUser.id !== data.user.id) {
+            if (!cachedUser || cachedUser.id !== data.user.id || data.refreshed) {
               refreshData(data.user).catch((e) => console.error('Background refreshData error:', e));
             }
             return;
           } else {
-            setCurrentUserState(null);
+            clearClientSessionState();
           }
         } else if (res.status === 401 || res.status === 403) {
-          setCurrentUserState(null);
+          clearClientSessionState();
         } else if (!cachedUser) {
           showToast('Error', 'Failed to fetch user data', 'error');
-          setCurrentUserState(null);
+          clearClientSessionState();
         }
       } catch (err) {
         console.error('Session hydration failed', err);
         if (!cachedUser) {
-          setCurrentUserState(null);
+          clearClientSessionState();
         }
       } finally {
         clearTimeout(timeoutId);
@@ -380,6 +497,40 @@ export const CareConnectProvider: React.FC<{ children: React.ReactNode }> = ({ c
     };
     hydrateSession();
   }, []);
+
+  // Enforce hard 12-hour web session auto-logout & proactive access-token keepalive within that window
+  useEffect(() => {
+    if (!currentUser) return;
+
+    const effectiveExpiresAt = sessionExpiresAt ?? readSessionExpiresAtCookie();
+    if (!effectiveExpiresAt || effectiveExpiresAt <= Date.now()) {
+      handleSessionExpired();
+      return;
+    }
+
+    const msUntilExpiry = Math.max(0, effectiveExpiresAt - Date.now());
+    const expiryTimer = setTimeout(() => {
+      handleSessionExpired();
+    }, msUntilExpiry);
+
+    const keepAliveInterval = setInterval(() => {
+      if (document.hidden) return;
+      const now = Date.now();
+      const currentExp = sessionExpiresAtRef.current ?? readSessionExpiresAtCookie();
+      if (!currentExp || now >= currentExp) {
+        handleSessionExpired();
+        return;
+      }
+      if (now - lastTokenRefreshAtRef.current >= ACCESS_TOKEN_KEEPALIVE_MS) {
+        refreshWebSession();
+      }
+    }, 60 * 1000);
+
+    return () => {
+      clearTimeout(expiryTimer);
+      clearInterval(keepAliveInterval);
+    };
+  }, [currentUser, sessionExpiresAt]);
 
   const notificationsRef = useRef(notifications);
   notificationsRef.current = notifications;
@@ -395,11 +546,28 @@ export const CareConnectProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
     const performSyncCheck = async () => {
       if (document.hidden || isSyncingRef.current) return;
+
+      const currentExp = sessionExpiresAtRef.current ?? readSessionExpiresAtCookie();
+      if (!currentExp || Date.now() >= currentExp) {
+        await handleSessionExpired();
+        return;
+      }
+
       isSyncingRef.current = true;
       try {
-        const res = await fetch('/api/sync/check');
+        if (Date.now() - lastTokenRefreshAtRef.current >= ACCESS_TOKEN_KEEPALIVE_MS) {
+          const refreshed = await refreshWebSession();
+          if (!refreshed) return;
+        }
+
+        const res = await fetch('/api/sync/check', { cache: 'no-store' });
         if (res.ok) {
           const data = await res.json();
+          if (data.authenticated === false) {
+            const refreshed = await refreshWebSession();
+            if (!refreshed) return;
+            return;
+          }
           const currentUnreadNotifs = notificationsRef.current.filter(n => !n.isRead && n.userId === currentUser.id).length;
           const currentUnreadMsgs = conversationsRef.current.reduce((acc, c) => acc + (c.unreadCount || 0), 0);
 
@@ -513,6 +681,12 @@ export const CareConnectProvider: React.FC<{ children: React.ReactNode }> = ({ c
           role: data.user.role,
         };
         setCurrentUserState(loggedInUser);
+        const nextExpiry =
+          typeof data.sessionExpiresAt === 'number'
+            ? data.sessionExpiresAt
+            : readSessionExpiresAtCookie();
+        setSessionExpiresAt(nextExpiry);
+        lastTokenRefreshAtRef.current = Date.now();
         showToast('Login Success', `Logged in as ${data.user.fullName}`, 'success');
         refreshData(loggedInUser);
         return loggedInUser;
@@ -562,13 +736,7 @@ export const CareConnectProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const logout = async () => {
     try {
       await fetch('/api/auth/logout', { method: 'POST' });
-      setCurrentUserState(null);
-      setCaregivers([]);
-      setBookings([]);
-      setConversations([]);
-      setMessages([]);
-      setNotifications([]);
-      setAdminLogs([]);
+      clearClientSessionState();
       showToast('Logged Out', 'Successfully logged out.', 'info');
     } catch (err) {
       console.error('Logout error:', err);

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { setAuthCookies } from "@/lib/supabase-auth";
+import { computeNewSessionExpiresAt } from "@/lib/web-session";
 import bcrypt from "bcryptjs";
 
 export async function POST(req: NextRequest) {
@@ -81,8 +82,11 @@ export async function POST(req: NextRequest) {
     const role = profile?.role || data.user.user_metadata?.role || "user";
     const fullName = profile?.full_name || data.user.user_metadata?.full_name || email.split("@")[0];
 
+    const sessionExpiresAt = computeNewSessionExpiresAt();
+
     const response = NextResponse.json({
       session: data.session,
+      sessionExpiresAt,
       user: {
         id: data.user.id,
         email: data.user.email,
@@ -93,14 +97,15 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    // Set secure HTTP-only auth cookies (token, refresh_token, user_role)
+    // Set secure HTTP-only auth cookies (token, refresh_token, user_role, session_expires_at - 12h cap)
     setAuthCookies(
       response,
       data.session.access_token,
       data.session.refresh_token,
       role,
       data.session.expires_in,
-      req
+      req,
+      sessionExpiresAt
     );
 
     return response;

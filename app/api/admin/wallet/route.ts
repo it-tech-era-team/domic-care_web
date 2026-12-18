@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   try {
-    const { user, refreshedTokens } = await verifyRequestSessionDetails(req);
+    const { user, refreshedTokens } = await verifyRequestSessionDetails(req, { allowRefresh: true });
     if (!user) {
       return NextResponse.json({ error: "Session expired. Please log in again." }, { status: 401 });
     }
@@ -194,7 +194,8 @@ export async function GET(req: NextRequest) {
         refreshedTokens.refreshToken,
         refreshedTokens.role,
         refreshedTokens.expiresIn,
-        req
+        req,
+        refreshedTokens.sessionExpiresAt
       );
     }
 

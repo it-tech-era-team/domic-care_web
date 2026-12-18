@@ -6,7 +6,7 @@ export async function GET(req: NextRequest) {
   try {
     const user = await verifyRequestSession(req);
     if (!user) {
-      return NextResponse.json({ unreadNotifsCount: 0, unreadMessagesCount: 0 });
+      return NextResponse.json({ authenticated: false, unreadNotifsCount: 0, unreadMessagesCount: 0 });
     }
 
     const supabase = createServerSupabaseClient();
@@ -61,6 +61,7 @@ export async function GET(req: NextRequest) {
     }
 
     return NextResponse.json({
+      authenticated: true,
       unreadNotifsCount: unreadNotifsCount || 0,
       unreadMessagesCount: unreadMessagesCount || 0,
       latestMessageId: latestMessageId || null,

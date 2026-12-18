@@ -19,7 +19,7 @@ export type AuthResult = AuthenticatedAuthResult | UnauthenticatedAuthResult;
  * Supports both Authorization Bearer tokens (from Flutter app) and HTTP-only cookies (from Web UI).
  */
 export async function requireAuth(req: NextRequest, allowedRoles?: Array<"user" | "caregiver" | "admin">): Promise<AuthResult> {
-  const { user } = await verifyRequestSessionDetails(req);
+  const { user } = await verifyRequestSessionDetails(req, { allowRefresh: false });
 
   if (!user) {
     return {

@@ -1,13 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { setAuthCookies, clearAuthCookies } from "@/lib/supabase-auth";
+import { SESSION_EXPIRES_AT_COOKIE, parseSessionExpiresAt } from "@/lib/web-session";
 
 export async function POST(req: NextRequest) {
   try {
     const refreshToken = req.cookies.get("refresh_token")?.value;
+    const existingSessionExpiresAt = parseSessionExpiresAt(
+      req.cookies.get(SESSION_EXPIRES_AT_COOKIE)?.value
+    );
 
-    if (!refreshToken) {
-      const res = NextResponse.json({ user: null }, { status: 200 });
+    if (!refreshToken || !existingSessionExpiresAt || existingSessionExpiresAt <= Date.now()) {
+      const res = NextResponse.json({ user: null, expired: true }, { status: 200 });
       clearAuthCookies(res, req);
       return res;
     }
@@ -18,7 +22,7 @@ export async function POST(req: NextRequest) {
     });
 
     if (error || !data.session || !data.user) {
-      const res = NextResponse.json({ user: null }, { status: 200 });
+      const res = NextResponse.json({ user: null, expired: true }, { status: 200 });
       clearAuthCookies(res, req);
       return res;
     }
@@ -35,6 +39,7 @@ export async function POST(req: NextRequest) {
 
     const response = NextResponse.json({
       session: data.session,
+      sessionExpiresAt: existingSessionExpiresAt,
       user: {
         id: data.user.id,
         email: data.user.email,
@@ -51,7 +56,8 @@ export async function POST(req: NextRequest) {
       data.session.refresh_token,
       role,
       data.session.expires_in,
-      req
+      req,
+      existingSessionExpiresAt
     );
 
     return response;

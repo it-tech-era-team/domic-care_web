@@ -5,14 +5,24 @@ import { normalizePhoneE164 } from "@/lib/validation";
 import bcrypt from "bcryptjs";
 
 export async function GET(req: NextRequest) {
-  const result = await verifyRequestSessionDetails(req);
+  const result = await verifyRequestSessionDetails(req, { allowRefresh: true });
   if (!result.user) {
-    const response = NextResponse.json({ user: null }, { status: 200 });
+    const response = NextResponse.json(
+      { user: null, expired: Boolean(result.sessionExpired) },
+      { status: 200 }
+    );
     clearAuthCookies(response, req);
     return response;
   }
 
-  const response = NextResponse.json({ user: result.user }, { status: 200 });
+  const response = NextResponse.json(
+    {
+      user: result.user,
+      sessionExpiresAt: result.sessionExpiresAt ?? null,
+      refreshed: Boolean(result.refreshedTokens),
+    },
+    { status: 200 }
+  );
   if (result.refreshedTokens) {
     setAuthCookies(
       response,
@@ -20,7 +30,8 @@ export async function GET(req: NextRequest) {
       result.refreshedTokens.refreshToken,
       result.refreshedTokens.role,
       result.refreshedTokens.expiresIn,
-      req
+      req,
+      result.refreshedTokens.sessionExpiresAt
     );
   }
   return response;

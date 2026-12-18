@@ -15,7 +15,17 @@ export default function CaregiverLayout({ children }: { children: React.ReactNod
 
   useEffect(() => {
     if (!authLoading && currentUser === null) {
-      window.location.href = '/login';
+      let cancelled = false;
+      fetch('/api/auth/logout', { method: 'POST' })
+        .catch(() => {})
+        .finally(() => {
+          if (!cancelled) {
+            window.location.replace('/login?expired=1');
+          }
+        });
+      return () => {
+        cancelled = true;
+      };
     }
   }, [authLoading, currentUser]);
 

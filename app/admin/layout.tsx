@@ -12,7 +12,17 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   useEffect(() => {
     if (!authLoading && currentUser === null) {
-      window.location.href = '/login';
+      let cancelled = false;
+      fetch('/api/auth/logout', { method: 'POST' })
+        .catch(() => {})
+        .finally(() => {
+          if (!cancelled) {
+            window.location.replace('/login?expired=1');
+          }
+        });
+      return () => {
+        cancelled = true;
+      };
     }
   }, [authLoading, currentUser]);
 
