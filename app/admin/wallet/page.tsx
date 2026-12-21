@@ -264,26 +264,80 @@ export default function AdminWalletPage() {
         </div>
       </div>
 
-      {/* 10 Admin Overview KPI Cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      {/* 6 Streamlined Admin Overview KPI Cards (3x2) */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {[
-          { label: 'Total Booking Revenue', sub: 'Gross paid bookings', val: fmtCents(ov.totalBookingRevenueCents) },
-          { label: 'Gross Commission (12%)', sub: 'DomiCare platform fee', val: fmtCents(ov.totalPlatformCommissionCents), accent: 'text-blue-700' },
-          { label: 'Total Caregiver Earnings', sub: 'Net caregiver share', val: fmtCents(ov.totalCaregiverEarningsCents), accent: 'text-emerald-700' },
-          { label: 'Total Stripe Fees', sub: 'Card processing fees', val: fmtCents(ov.totalStripeFeesCents) },
-          { label: 'Total Transfers', sub: 'Sent to Stripe Connect', val: fmtCents(ov.totalTransfersCents) },
-          { label: 'Total Bank Payouts', sub: 'Paid to caregiver banks', val: fmtCents(ov.totalBankPayoutsCents), accent: 'text-teal-700' },
-          { label: 'Pending Payouts', sub: 'In transit to banks', val: fmtCents(ov.pendingPayoutsCents), accent: 'text-amber-700' },
-          { label: 'Failed Payouts', sub: 'Requires retry/bank fix', val: fmtCents(ov.failedPayoutsCents), accent: 'text-rose-700' },
-          { label: 'Total Refunds', sub: 'Returned to families', val: fmtCents(ov.totalRefundsCents), accent: 'text-rose-700' },
-          { label: 'Active Escrow Held', sub: 'Awaiting job approval', val: fmtCents(ov.activeEscrowCents || 0), accent: 'text-indigo-700' },
+          {
+            label: 'Total Booking Revenue',
+            sub: `${ov.activeBookingsCount ?? 0} active paid bookings (excl. refunds)`,
+            val: fmtCents(ov.totalBookingRevenueCents),
+          },
+          {
+            label: 'Platform Revenue (12%)',
+            sub: 'DomiCare net share after platform-borne fees',
+            val: fmtCents(ov.netPlatformRevenueCents ?? ov.totalPlatformCommissionCents),
+            accent: 'text-blue-700',
+          },
+          {
+            label: 'Caregiver Earnings',
+            sub: 'Net after 12% & caregiver Stripe fees',
+            val: fmtCents(ov.totalCaregiverEarningsCents),
+            accent: 'text-emerald-700',
+          },
+          {
+            label: 'In Escrow (Pending)',
+            sub: 'Paid jobs awaiting approval or transfer',
+            val: fmtCents(ov.activeEscrowCents || 0),
+            accent: 'text-amber-700',
+          },
+          {
+            label: 'Paid to Banks',
+            sub: 'Settled to caregiver bank accounts',
+            val: fmtCents(ov.totalBankPayoutsCents),
+            accent: 'text-teal-700',
+          },
+          {
+            label: 'Stripe Fees',
+            sub: 'Actual card processing fees',
+            val: fmtCents(ov.totalStripeFeesCents),
+          },
         ].map((c) => (
-          <div key={c.label} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+          <div key={c.label} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
             <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">{c.label}</p>
-            <p className={`mt-2 text-xl font-black ${c.accent || 'text-slate-900'}`}>{c.val}</p>
-            <p className="mt-0.5 text-[10px] font-semibold text-slate-400">{c.sub}</p>
+            <p className={`mt-2 text-2xl font-black ${c.accent || 'text-slate-900'}`}>{c.val}</p>
+            <p className="mt-1 text-[11px] font-semibold text-slate-500">{c.sub}</p>
           </div>
         ))}
+      </div>
+
+      {/* Compact Secondary Status Pills & Reconciliation Note */}
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <span className="rounded-full border border-slate-200 bg-white px-3 py-1 font-semibold text-slate-600">
+          Sent to Connect: <strong className="text-slate-900">{fmtCents(ov.totalTransfersCents)}</strong>
+        </span>
+        {(ov.pendingPayoutsCents || 0) > 0 && (
+          <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 font-semibold text-amber-800">
+            In Transit to Banks: <strong>{fmtCents(ov.pendingPayoutsCents)}</strong>
+          </span>
+        )}
+        {(ov.failedPayoutsCents || 0) > 0 && (
+          <span className="rounded-full border border-rose-200 bg-rose-50 px-3 py-1 font-semibold text-rose-800">
+            Failed Payouts: <strong>{fmtCents(ov.failedPayoutsCents)}</strong>
+          </span>
+        )}
+        {(ov.totalRefundsCents || 0) > 0 && (
+          <span className="rounded-full border border-rose-200 bg-rose-50 px-3 py-1 font-semibold text-rose-800">
+            Refunded: <strong>{fmtCents(ov.totalRefundsCents)}</strong>
+          </span>
+        )}
+        {Math.abs(ov.caregiverNetVarianceCents || 0) > 1 && (
+          <span
+            className="rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 font-semibold text-indigo-800"
+            title="Historical transferred bookings where Stripe processing fees were backfilled after settlement."
+          >
+            Historical Fee Variance: <strong>{fmtCents(ov.caregiverNetVarianceCents)}</strong>
+          </span>
+        )}
       </div>
 
       {/* Policy Settings */}

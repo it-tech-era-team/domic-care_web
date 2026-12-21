@@ -68,13 +68,16 @@ export async function GET(
       .eq("booking_id", bookingId)
       .maybeSingle();
 
-    const { data: latestPayout } = await supabase
-      .from("stripe_payouts")
-      .select("*")
-      .eq("caregiver_id", booking.caregiver_id)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+    const isTransferred = Boolean(transfer?.stripe_transfer_id || booking.transfer_id);
+    const { data: latestPayout } = isTransferred
+      ? await supabase
+          .from("stripe_payouts")
+          .select("*")
+          .eq("caregiver_id", booking.caregiver_id)
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle()
+      : { data: null };
 
     const b = booking as any;
     const serviceName = (Array.isArray(b.services) ? b.services[0]?.name : b.services?.name) || "Care Service";
@@ -103,8 +106,8 @@ export async function GET(
         balanceTransactionId: earning?.balance_transaction_id || null,
         transferId: transfer?.stripe_transfer_id || booking.transfer_id || null,
         transferStatus: transfer?.status || (booking.transfer_id ? "created" : "pending"),
-        payoutId: latestPayout?.stripe_payout_id || null,
-        payoutStatus: latestPayout?.status || "pending",
+        payoutId: isTransferred ? latestPayout?.stripe_payout_id || null : null,
+        payoutStatus: isTransferred ? latestPayout?.status || "in_connect_balance" : "not_transferred_yet",
         stripeReceiptUrl: earning?.receipt_url || null,
       },
     });

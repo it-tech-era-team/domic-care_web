@@ -5,6 +5,8 @@ import {
   getWalletPolicy,
   backfillMissingStripeFees,
   syncCaregiverStripePayouts,
+  deriveEffectiveEarningStatus,
+  computeSettledCaregiverIds,
 } from "@/lib/wallet-service";
 import { stripe } from "@/lib/stripe";
 
@@ -151,44 +153,94 @@ export async function GET(req: NextRequest) {
     }
 
     // 3. Bookings + earnings breakdown (backfill any missing Stripe processing fees)
-    const { data: earnings } = await supabase
-      .from("caregiver_earnings")
-      .select(`
-        *,
-        bookings (
-          id,
-          start_date,
-          end_date,
-          status,
-          payment_status,
-          family_approved_at,
-          completion_requested_at,
-          services ( name ),
-          profiles!bookings_user_id_fkey ( full_name, email )
-        )
-      `)
-      .eq("caregiver_id", user.id)
-      .order("created_at", { ascending: false });
+    const [{ data: earnings }, { data: transfers }, { data: payouts }] = await Promise.all([
+      supabase
+        .from("caregiver_earnings")
+        .select(`
+          *,
+          bookings (
+            id,
+            start_date,
+            end_date,
+            status,
+            payment_status,
+            transfer_id,
+            family_approved_at,
+            completion_requested_at,
+            services ( name ),
+            profiles!bookings_user_id_fkey ( full_name, email )
+          )
+        `)
+        .eq("caregiver_id", user.id)
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("stripe_transfers")
+        .select("booking_id, caregiver_id, amount_cents, reversed_amount_cents, status")
+        .eq("caregiver_id", user.id),
+      supabase
+        .from("stripe_payouts")
+        .select("*")
+        .eq("caregiver_id", user.id)
+        .order("created_at", { ascending: false }),
+    ]);
 
     await backfillMissingStripeFees(earnings || []);
-    resolvedSummary.stripe_fees_deducted_cents = (earnings || [])
-      .filter((e: any) => e.status !== "refunded")
-      .reduce((sum: number, e: any) => sum + (e.stripe_fee_cents || 0), 0);
 
-    // 4. Payouts (including failed payouts with friendly messages & retry eligibility)
-    const { data: payouts } = await supabase
-      .from("stripe_payouts")
-      .select("*")
-      .eq("caregiver_id", user.id)
-      .order("created_at", { ascending: false });
+    const activeTransferBookingIds = new Set(
+      (transfers || [])
+        .filter((t: any) => t.status === "created" && t.booking_id)
+        .map((t: any) => t.booking_id as string)
+    );
+    const settledCaregiverIds = computeSettledCaregiverIds(transfers, payouts);
 
-    // Ensure total_withdrawals_cents always reflects all paid Stripe payouts
+    const enrichedEarnings = (earnings || []).map((e: any) => {
+      const reconciledNetCents =
+        e.fee_bearer === "platform"
+          ? Math.max(0, (e.gross_amount_cents || 0) - (e.platform_fee_cents || 0))
+          : Math.max(0, (e.gross_amount_cents || 0) - (e.platform_fee_cents || 0) - (e.stripe_fee_cents || 0));
+      return {
+        ...e,
+        net_amount_cents: reconciledNetCents,
+        effective_status: deriveEffectiveEarningStatus(e, {
+          activeTransferBookingIds,
+          booking: Array.isArray(e.bookings) ? e.bookings[0] : e.bookings,
+          settledCaregiverIds,
+        }),
+      };
+    });
+
+    const activeEarnings = enrichedEarnings.filter(
+      (e: any) => e.effective_status !== "refunded" && e.effective_status !== "disputed"
+    );
+
+    resolvedSummary.total_earnings_cents = activeEarnings.reduce(
+      (sum: number, e: any) => sum + (e.net_amount_cents || 0),
+      0
+    );
+    resolvedSummary.pending_earnings_cents = activeEarnings
+      .filter((e: any) => e.effective_status === "pending" || e.effective_status === "eligible")
+      .reduce((sum: number, e: any) => sum + (e.net_amount_cents || 0), 0);
+    resolvedSummary.platform_fees_deducted_cents = activeEarnings.reduce(
+      (sum: number, e: any) => sum + (e.platform_fee_cents || 0),
+      0
+    );
+    resolvedSummary.stripe_fees_deducted_cents = activeEarnings.reduce(
+      (sum: number, e: any) => sum + (e.stripe_fee_cents || 0),
+      0
+    );
+
     const paidWithdrawalsCents = (payouts || [])
       .filter((p: any) => p.status === "paid")
       .reduce((sum: number, p: any) => sum + (p.amount_cents || 0), 0);
-    if (paidWithdrawalsCents > (resolvedSummary.total_withdrawals_cents || 0)) {
-      resolvedSummary.total_withdrawals_cents = paidWithdrawalsCents;
-    }
+    const inTransitPayoutsCents = (payouts || [])
+      .filter((p: any) => p.status === "pending" || p.status === "in_transit")
+      .reduce((sum: number, p: any) => sum + (p.amount_cents || 0), 0);
+
+    resolvedSummary.total_withdrawals_cents = paidWithdrawalsCents;
+    resolvedSummary.processing_earnings_cents = Math.max(
+      stripeLiveBalance.pendingCents || 0,
+      inTransitPayoutsCents
+    );
 
     // 5. Append-only transaction history
     const { data: transactions } = await supabase
@@ -201,7 +253,10 @@ export async function GET(req: NextRequest) {
     const response = NextResponse.json({
       currency: "EUR",
       policy,
-      summary: resolvedSummary,
+      summary: {
+        ...resolvedSummary,
+        in_transit_payouts_cents: inTransitPayoutsCents,
+      },
       stripeLiveBalance,
       connectAccount: connectAccount || {
         onboarding_status: "not_started",
@@ -212,7 +267,7 @@ export async function GET(req: NextRequest) {
         requirements_eventually_due: [],
         disabled_reason: null,
       },
-      earnings: earnings || [],
+      earnings: enrichedEarnings,
       payouts: payouts || [],
       transactions: transactions || [],
     });

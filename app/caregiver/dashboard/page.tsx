@@ -249,8 +249,8 @@ export default function CaregiverDashboard() {
               <span className="rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 px-3 py-1 text-[10px] font-extrabold uppercase tracking-wider">Earnings</span>
             </div>
             <div className="mt-4">
-              <h2 className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight">€{estimatedEarnings}</h2>
-              <p className="mt-1 text-xs text-slate-500 font-semibold">Completed Sessions Total</p>
+              <h2 className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight">€{estimatedEarnings.toFixed(2)}</h2>
+              <p className="mt-1 text-xs text-slate-500 font-semibold">Total Net Earnings (Paid Jobs)</p>
             </div>
           </div>
 

@@ -62,21 +62,29 @@ export default function AdminCaregiverWalletDetailPage() {
 
         <div className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-4">
           <div className="rounded-2xl bg-slate-50 p-3">
-            <p className="text-[11px] font-bold text-slate-400">Total Net Earnings</p>
+            <p className="text-[11px] font-bold text-slate-400">Total Earned (Net)</p>
             <p className="mt-1 text-lg font-black text-emerald-700">{fmtCents(sum.total_earnings_cents || 0)}</p>
+            <p className="mt-0.5 text-[10px] font-semibold text-slate-500">
+              Fees: {fmtCents((sum.platform_fees_deducted_cents || 0) + (sum.stripe_fees_deducted_cents || 0))}
+            </p>
           </div>
           <div className="rounded-2xl bg-slate-50 p-3">
             <p className="text-[11px] font-bold text-slate-400">Available Balance</p>
             <p className="mt-1 text-lg font-black text-blue-700">{fmtCents(sum.available_balance_cents || 0)}</p>
+            <p className="mt-0.5 text-[10px] font-semibold text-slate-500">Ready on Stripe Connect</p>
+          </div>
+          <div className="rounded-2xl bg-slate-50 p-3">
+            <p className="text-[11px] font-bold text-slate-400">Pending (Escrow)</p>
+            <p className="mt-1 text-lg font-black text-amber-700">{fmtCents(sum.pending_earnings_cents || 0)}</p>
+            <p className="mt-0.5 text-[10px] font-semibold text-slate-500">Not yet transferred</p>
           </div>
           <div className="rounded-2xl bg-slate-50 p-3">
             <p className="text-[11px] font-bold text-slate-400">Total Withdrawn</p>
             <p className="mt-1 text-lg font-black text-slate-900">{fmtCents(sum.total_withdrawals_cents || 0)}</p>
-          </div>
-          <div className="rounded-2xl bg-slate-50 p-3">
-            <p className="text-[11px] font-bold text-slate-400">12% + Stripe Fees</p>
-            <p className="mt-1 text-lg font-black text-rose-700">
-              {fmtCents((sum.platform_fees_deducted_cents || 0) + (sum.stripe_fees_deducted_cents || 0))}
+            <p className="mt-0.5 text-[10px] font-semibold text-slate-500">
+              {(sum.failed_payouts_count || 0) > 0
+                ? `${sum.failed_payouts_count} failed payout(s)`
+                : 'Paid to bank account'}
             </p>
           </div>
         </div>
@@ -104,7 +112,17 @@ export default function AdminCaregiverWalletDetailPage() {
                   <td className="py-2 pr-3 text-blue-700">{fmtCents(e.platform_fee_cents)}</td>
                   <td className="py-2 pr-3 text-rose-600">{fmtCents(e.stripe_fee_cents)}</td>
                   <td className="py-2 pr-3 font-bold text-emerald-700">{fmtCents(e.net_amount_cents)}</td>
-                  <td className="py-2 uppercase font-bold text-[10px]">{e.status}</td>
+                  <td className="py-2 uppercase font-bold text-[10px]">
+                    <span className={`rounded-full border px-2 py-0.5 ${
+                      ['paid_out', 'transferred'].includes(e.effective_status || e.status)
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                        : ['refunded', 'disputed'].includes(e.effective_status || e.status)
+                        ? 'border-rose-200 bg-rose-50 text-rose-700'
+                        : 'border-amber-200 bg-amber-50 text-amber-700'
+                    }`}>
+                      {(e.effective_status || e.status).replace(/_/g, ' ')}
+                    </span>
+                  </td>
                 </tr>
               ))}
             </tbody>

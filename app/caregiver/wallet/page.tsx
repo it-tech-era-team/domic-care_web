@@ -30,6 +30,7 @@ interface WalletSummary {
   available_balance_cents: number;
   pending_earnings_cents: number;
   processing_earnings_cents: number;
+  in_transit_payouts_cents?: number;
   total_withdrawals_cents: number;
   platform_fees_deducted_cents: number;
   stripe_fees_deducted_cents: number;
@@ -54,6 +55,7 @@ interface EarningRow {
   fee_bearer: string;
   net_amount_cents: number;
   status: string;
+  effective_status?: string;
   payment_intent_id?: string | null;
   transfer_id?: string | null;
   receipt_url?: string | null;
@@ -537,31 +539,53 @@ export default function CaregiverWalletPage() {
         </div>
       </div>
 
-      {/* 6 Summary Cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+      {/* 4 Streamlined Caregiver Summary Cards */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {[
-          { label: 'Total Earnings', sub: 'Net after fees', value: fmtCents(summary?.total_earnings_cents || 0), icon: Euro, tone: 'text-emerald-600 bg-emerald-50' },
-          { label: 'Available Balance', sub: 'Ready for bank payout', value: fmtCents(liveAvailableCents), icon: Wallet, tone: 'text-blue-600 bg-blue-50' },
-          { label: 'Pending Earnings', sub: 'Awaiting family approval', value: fmtCents(summary?.pending_earnings_cents || 0), icon: Clock, tone: 'text-amber-600 bg-amber-50' },
           {
-            label: 'Processing',
-            sub: 'Clearing on Stripe',
-            value: livePendingCents > 0 ? fmtCents(livePendingCents) : fmtCents(summary?.processing_earnings_cents || 0),
-            icon: RefreshCw,
-            tone: 'text-indigo-600 bg-indigo-50',
+            label: 'Total Earned (Net)',
+            sub: `12% fee: ${fmtCents(summary?.platform_fees_deducted_cents || 0)} • Stripe: ${fmtCents(summary?.stripe_fees_deducted_cents || 0)}`,
+            value: fmtCents(summary?.total_earnings_cents || 0),
+            icon: Euro,
+            tone: 'text-emerald-600 bg-emerald-50',
           },
-          { label: 'Total Withdrawals', sub: 'Paid to your bank', value: fmtCents(summary?.total_withdrawals_cents || 0), icon: CheckCircle2, tone: 'text-teal-600 bg-teal-50' },
-          { label: 'Platform + Stripe Fees', sub: '12% + card fee', value: fmtCents((summary?.platform_fees_deducted_cents || 0) + (summary?.stripe_fees_deducted_cents || 0)), icon: TrendingUp, tone: 'text-slate-600 bg-slate-100' },
+          {
+            label: 'Available Balance',
+            sub: `Ready for bank payout (min ${fmtCents(minimumPayoutCents)})`,
+            value: fmtCents(liveAvailableCents),
+            icon: Wallet,
+            tone: 'text-blue-600 bg-blue-50',
+          },
+          {
+            label: 'Pending / Clearing',
+            sub: (() => {
+              const parts: string[] = [];
+              if ((summary?.pending_earnings_cents || 0) > 0) parts.push(`Escrow: ${fmtCents(summary?.pending_earnings_cents || 0)}`);
+              if (livePendingCents > 0) parts.push(`Clearing: ${fmtCents(livePendingCents)}`);
+              if ((summary?.in_transit_payouts_cents || 0) > 0) parts.push(`In transit: ${fmtCents(summary?.in_transit_payouts_cents || 0)}`);
+              return parts.length > 0 ? parts.join(' • ') : 'No funds pending or clearing';
+            })(),
+            value: fmtCents((summary?.pending_earnings_cents || 0) + livePendingCents + (summary?.in_transit_payouts_cents || 0)),
+            icon: Clock,
+            tone: 'text-amber-600 bg-amber-50',
+          },
+          {
+            label: 'Total Withdrawn',
+            sub: 'Paid to your bank account',
+            value: fmtCents(summary?.total_withdrawals_cents || 0),
+            icon: CheckCircle2,
+            tone: 'text-teal-600 bg-teal-50',
+          },
         ].map((card) => (
-          <div key={card.label} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+          <div key={card.label} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">{card.label}</span>
               <div className={`rounded-xl p-2 ${card.tone}`}>
                 <card.icon className="h-4 w-4" />
               </div>
             </div>
-            <p className="mt-3 text-xl font-black text-slate-900">{card.value}</p>
-            <p className="mt-0.5 text-[10px] font-semibold text-slate-400">{card.sub}</p>
+            <p className="mt-3 text-2xl font-black text-slate-900">{card.value}</p>
+            <p className="mt-1 text-[11px] font-semibold text-slate-500">{card.sub}</p>
           </div>
         ))}
       </div>
@@ -683,8 +707,11 @@ export default function CaregiverWalletPage() {
                       <td className="py-3 pr-3 font-semibold text-rose-600">-{fmtCents(e.stripe_fee_cents)}</td>
                       <td className="py-3 pr-3 font-black text-emerald-700">{fmtCents(e.net_amount_cents)}</td>
                       <td className="py-3 pr-3">
-                        <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${statusBadgeClass(b?.status || e.status)}`}>
-                          {(b?.status === 'awaiting_family_approval' ? 'Awaiting Family Approval' : e.status).replace(/_/g, ' ')}
+                        <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${statusBadgeClass(e.effective_status || e.status)}`}>
+                          {(b?.status === 'awaiting_family_approval' && !['transferred', 'paid_out'].includes(e.effective_status || e.status)
+                            ? 'Awaiting Family Approval'
+                            : (e.effective_status || e.status)
+                          ).replace(/_/g, ' ')}
                         </span>
                       </td>
                       <td className="py-3 text-right">

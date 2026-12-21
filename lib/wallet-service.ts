@@ -20,6 +20,149 @@ export interface WalletPolicy {
   currency: "eur";
 }
 
+export type EffectiveEarningStatus =
+  | "pending"
+  | "eligible"
+  | "processing"
+  | "transferred"
+  | "paid_out"
+  | "refunded"
+  | "disputed";
+
+/**
+ * Single source of truth for deriving an earning row's real lifecycle status
+ * from earnings, transfers, payouts, and booking state so an already-transferred
+ * or already-paid-out booking can never show up as PENDING / Escrow Held.
+ */
+export function deriveEffectiveEarningStatus(
+  earning: any,
+  options?: {
+    activeTransferBookingIds?: Set<string>;
+    booking?: any;
+    settledCaregiverIds?: Set<string>;
+  }
+): EffectiveEarningStatus {
+  const rawStatus = String(earning?.status || "pending").toLowerCase();
+  if (rawStatus === "refunded" || options?.booking?.payment_status === "refunded") {
+    return "refunded";
+  }
+  if (rawStatus === "disputed" || options?.booking?.payment_status === "disputed") {
+    return "disputed";
+  }
+  if (rawStatus === "paid_out") {
+    return "paid_out";
+  }
+
+  const bookingId = earning?.booking_id;
+  const booking = options?.booking || earning?.bookings || null;
+  const hasTransfer =
+    Boolean(earning?.transfer_id) ||
+    Boolean(booking?.transfer_id) ||
+    booking?.payment_status === "transferred" ||
+    Boolean(bookingId && options?.activeTransferBookingIds?.has(bookingId));
+
+  if (hasTransfer) {
+    if (earning?.caregiver_id && options?.settledCaregiverIds?.has(earning.caregiver_id)) {
+      return "paid_out";
+    }
+    return "transferred";
+  }
+
+  if (rawStatus === "processing") {
+    return "processing";
+  }
+
+  if (
+    rawStatus === "eligible" ||
+    booking?.status === "completed" ||
+    Boolean(booking?.family_approved_at)
+  ) {
+    return "eligible";
+  }
+
+  return "pending";
+}
+
+/**
+ * Computes the set of caregiver IDs whose paid Stripe payouts fully cover
+ * their net created transfers (so their transferred earnings are safely 'paid_out').
+ */
+export function computeSettledCaregiverIds(
+  transfers: any[] | null | undefined,
+  payouts: any[] | null | undefined
+): Set<string> {
+  const transferredByCg = new Map<string, number>();
+  const paidOutByCg = new Map<string, number>();
+
+  for (const t of transfers || []) {
+    if (t?.status !== "created" || !t?.caregiver_id) continue;
+    const net = (t.amount_cents || 0) - (t.reversed_amount_cents || 0);
+    transferredByCg.set(t.caregiver_id, (transferredByCg.get(t.caregiver_id) || 0) + net);
+  }
+
+  for (const p of payouts || []) {
+    if (p?.status !== "paid" || !p?.caregiver_id) continue;
+    paidOutByCg.set(p.caregiver_id, (paidOutByCg.get(p.caregiver_id) || 0) + (p.amount_cents || 0));
+  }
+
+  const settled = new Set<string>();
+  for (const [cgId, xferTotal] of transferredByCg.entries()) {
+    const paidTotal = paidOutByCg.get(cgId) || 0;
+    if (xferTotal > 0 && paidTotal >= xferTotal) {
+      settled.add(cgId);
+    }
+  }
+  return settled;
+}
+
+/**
+ * Promotes a caregiver's 'transferred' earnings rows to 'paid_out' once paid
+ * bank payouts cover all active transfers. Idempotent and safe to call on sync/webhook.
+ */
+export async function reconcileCaregiverPaidOutEarnings(caregiverId: string): Promise<void> {
+  try {
+    const supabase = createServerSupabaseClient();
+    const [{ data: transfers }, { data: payouts }] = await Promise.all([
+      supabase
+        .from("stripe_transfers")
+        .select("booking_id, caregiver_id, stripe_transfer_id, amount_cents, reversed_amount_cents, status")
+        .eq("caregiver_id", caregiverId)
+        .eq("status", "created"),
+      supabase
+        .from("stripe_payouts")
+        .select("caregiver_id, amount_cents, status")
+        .eq("caregiver_id", caregiverId)
+        .eq("status", "paid"),
+    ]);
+
+    // First ensure any earning whose booking already has an active transfer is not stuck in pending/eligible
+    for (const t of transfers || []) {
+      if (t.booking_id && t.stripe_transfer_id) {
+        await supabase
+          .from("caregiver_earnings")
+          .update({
+            status: "transferred",
+            transfer_id: t.stripe_transfer_id,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("booking_id", t.booking_id)
+          .in("status", ["pending", "eligible"]);
+      }
+    }
+
+    const settled = computeSettledCaregiverIds(transfers, payouts);
+    if (settled.has(caregiverId)) {
+      await supabase
+        .from("caregiver_earnings")
+        .update({ status: "paid_out", updated_at: new Date().toISOString() })
+        .eq("caregiver_id", caregiverId)
+        .eq("status", "transferred");
+    }
+  } catch (err: any) {
+    console.warn("[reconcileCaregiverPaidOutEarnings] warning:", err?.message || err);
+  }
+}
+
 export async function getWalletPolicy(): Promise<WalletPolicy> {
   const supabase = createServerSupabaseClient();
   const { data } = await supabase
@@ -236,26 +379,27 @@ export async function backfillMissingStripeFees(earnings: any[]): Promise<void> 
           updated_at: new Date().toISOString(),
         };
 
-        // Only adjust net_amount_cents if funds have not been transferred yet
-        if (row.status === "pending" || row.status === "payout_pending") {
-          const split = calculateBookingSplitCents(
-            row.gross_amount_cents || 0,
-            feeCents,
-            row.fee_bearer === "platform" ? "platform_absorbs" : "caregiver_bears"
-          );
-          row.net_amount_cents = split.caregiverNetCents;
-          updatePayload.net_amount_cents = split.caregiverNetCents;
-        }
+        // Always keep net_amount_cents strictly reconciled with gross - 12% - caregiver-borne Stripe fee
+        const split = calculateBookingSplitCents(
+          row.gross_amount_cents || 0,
+          feeCents,
+          row.fee_bearer === "platform" ? "platform_absorbs" : "caregiver_bears"
+        );
+        row.net_amount_cents = split.caregiverNetCents;
+        updatePayload.net_amount_cents = split.caregiverNetCents;
 
         await supabase.from("caregiver_earnings").update(updatePayload).eq("id", row.id);
         await supabase
           .from("bookings")
           .update({
             stripe_fee: Number((feeCents / 100).toFixed(2)),
+            caregiver_payout: Number((split.caregiverNetCents / 100).toFixed(2)),
             updated_at: new Date().toISOString(),
           })
           .eq("id", row.booking_id);
-      } catch {}
+      } catch (err: any) {
+        console.warn("[backfillMissingStripeFees] warning for", row.booking_id, err?.message || err);
+      }
     })
   );
 }
@@ -306,6 +450,31 @@ export async function recordBookingPaymentSucceeded({
     policy.platform_fee_bps
   );
 
+  // Preserve progressed lifecycle status so duplicate webhooks never reset transferred/paid_out back to pending
+  const [{ data: existingEarning }, { data: existingActiveTransfer }] = await Promise.all([
+    supabase
+      .from("caregiver_earnings")
+      .select("status, transfer_id")
+      .eq("booking_id", booking.id)
+      .maybeSingle(),
+    supabase
+      .from("stripe_transfers")
+      .select("stripe_transfer_id")
+      .eq("booking_id", booking.id)
+      .eq("status", "created")
+      .maybeSingle(),
+  ]);
+
+  const progressedStatuses = new Set(["transferred", "paid_out", "refunded", "disputed", "processing", "eligible"]);
+  const resolvedTransferId =
+    existingActiveTransfer?.stripe_transfer_id || existingEarning?.transfer_id || null;
+  const resolvedStatus =
+    existingEarning?.status && progressedStatuses.has(existingEarning.status)
+      ? existingEarning.status
+      : resolvedTransferId || booking.payment_status === "transferred"
+      ? "transferred"
+      : "pending";
+
   // Upsert caregiver_earnings idempotently on booking_id
   const { data: earning, error: earningErr } = await supabase
     .from("caregiver_earnings")
@@ -319,10 +488,11 @@ export async function recordBookingPaymentSucceeded({
         stripe_fee_cents: split.stripeFeeCents,
         fee_bearer: split.feeBearer,
         net_amount_cents: split.caregiverNetCents,
-        status: "pending",
+        status: resolvedStatus,
         payment_intent_id: paymentIntentId,
         charge_id: resolvedChargeId,
         balance_transaction_id: balanceTxnId,
+        transfer_id: resolvedTransferId,
         receipt_url: receiptUrl,
         updated_at: new Date().toISOString(),
       },
@@ -423,6 +593,15 @@ export async function executeCaregiverTransferForBooking(bookingId: string) {
   }
 
   if (booking.payment_status === "transferred" && booking.transfer_id) {
+    await supabase
+      .from("caregiver_earnings")
+      .update({
+        status: "transferred",
+        transfer_id: booking.transfer_id,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("booking_id", bookingId)
+      .in("status", ["pending", "eligible"]);
     return { alreadyTransferred: true, transferId: booking.transfer_id };
   }
 
@@ -435,6 +614,15 @@ export async function executeCaregiverTransferForBooking(bookingId: string) {
     .maybeSingle();
 
   if (existingTransfer) {
+    await supabase
+      .from("caregiver_earnings")
+      .update({
+        status: "transferred",
+        transfer_id: existingTransfer.stripe_transfer_id,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("booking_id", bookingId)
+      .in("status", ["pending", "eligible"]);
     return { alreadyTransferred: true, transferId: existingTransfer.stripe_transfer_id };
   }
 
@@ -787,6 +975,7 @@ export async function upsertPayoutFromWebhook(
       .update({ status: "completed" })
       .eq("stripe_reference_id", payout.id)
       .eq("type", "payout");
+    await reconcileCaregiverPaidOutEarnings(caregiverId);
   } else if (isFailed) {
     await supabase
       .from("caregiver_wallet_transactions")
@@ -929,6 +1118,8 @@ export async function syncCaregiverStripePayouts(
       }
       syncedCount++;
     }
+
+    await reconcileCaregiverPaidOutEarnings(caregiverId);
 
     return syncedCount;
   } catch (err: any) {

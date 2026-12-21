@@ -5,6 +5,8 @@ import {
   getWalletPolicy,
   backfillMissingStripeFees,
   syncCaregiverStripePayouts,
+  deriveEffectiveEarningStatus,
+  computeSettledCaregiverIds,
 } from "@/lib/wallet-service";
 
 export const dynamic = "force-dynamic";
@@ -82,17 +84,47 @@ export async function GET(req: NextRequest) {
       return true;
     };
 
-    const filteredEarnings = (earnings || []).filter((e) => inRange(e.created_at));
+    const bookingMap = new Map((bookings || []).map((b: any) => [b.id, b]));
+    const activeTransferBookingIds = new Set(
+      (transfers || [])
+        .filter((t) => t.status === "created" && t.booking_id)
+        .map((t) => t.booking_id as string)
+    );
+    const settledCaregiverIds = computeSettledCaregiverIds(transfers, payouts);
+
+    const enrichedEarnings = (earnings || []).map((e) => {
+      const reconciledNetCents =
+        e.fee_bearer === "platform"
+          ? Math.max(0, (e.gross_amount_cents || 0) - (e.platform_fee_cents || 0))
+          : Math.max(0, (e.gross_amount_cents || 0) - (e.platform_fee_cents || 0) - (e.stripe_fee_cents || 0));
+      return {
+        ...e,
+        net_amount_cents: reconciledNetCents,
+        effective_status: deriveEffectiveEarningStatus(e, {
+          activeTransferBookingIds,
+          booking: bookingMap.get(e.booking_id),
+          settledCaregiverIds,
+        }),
+      };
+    });
+
+    const filteredEarnings = enrichedEarnings.filter((e) => inRange(e.created_at));
     const filteredTransfers = (transfers || []).filter((t) => inRange(t.created_at));
     const filteredPayouts = (payouts || []).filter((p) => inRange(p.created_at));
+    const filteredBookings = enrichedBookings.filter((b: any) => inRange(b.created_at));
 
-    const activeEarnings = filteredEarnings.filter((e) => e.status !== "refunded" && e.status !== "disputed");
-    const refundedEarnings = filteredEarnings.filter((e) => e.status === "refunded");
+    const activeEarnings = filteredEarnings.filter(
+      (e) => e.effective_status !== "refunded" && e.effective_status !== "disputed"
+    );
+    const refundedEarnings = filteredEarnings.filter((e) => e.effective_status === "refunded");
 
     const totalBookingRevenueCents = activeEarnings.reduce((s, e) => s + (e.gross_amount_cents || 0), 0);
     const totalPlatformCommissionCents = activeEarnings.reduce((s, e) => s + (e.platform_fee_cents || 0), 0);
     const totalCaregiverEarningsCents = activeEarnings.reduce((s, e) => s + (e.net_amount_cents || 0), 0);
     const totalStripeFeesCents = activeEarnings.reduce((s, e) => s + (e.stripe_fee_cents || 0), 0);
+    const caregiverBorneStripeFeesCents = activeEarnings
+      .filter((e) => e.fee_bearer !== "platform")
+      .reduce((s, e) => s + (e.stripe_fee_cents || 0), 0);
     const platformBorneStripeFeesCents = activeEarnings
       .filter((e) => e.fee_bearer === "platform")
       .reduce((s, e) => s + (e.stripe_fee_cents || 0), 0);
@@ -115,27 +147,31 @@ export async function GET(req: NextRequest) {
 
     const totalRefundsCents = refundedEarnings.reduce((s, e) => s + (e.gross_amount_cents || 0), 0);
     const netPlatformRevenueCents = totalPlatformCommissionCents - platformBorneStripeFeesCents;
+    // True escrow = active paid earnings that have NOT yet been transferred or paid out
     const activeEscrowCents = activeEarnings
-      .filter((e) => e.status === "pending" || e.status === "payout_pending")
+      .filter((e) => e.effective_status === "pending" || e.effective_status === "eligible")
       .reduce((s, e) => s + (e.net_amount_cents || 0), 0);
 
-    // Build Caregiver Wallet Table
+    const expectedCaregiverNetCents =
+      totalBookingRevenueCents - totalPlatformCommissionCents - caregiverBorneStripeFeesCents;
+    const caregiverNetVarianceCents = totalCaregiverEarningsCents - expectedCaregiverNetCents;
+
+    // Build Caregiver Wallet Table using the exact same date filter and effective_status rules
     const connectMap = new Map((connectAccounts || []).map((c) => [c.caregiver_id, c]));
     const caregiverRows = (caregivers || []).map((cg: any) => {
       const prof = Array.isArray(cg.profiles) ? cg.profiles[0] : cg.profiles;
       const conn = connectMap.get(cg.id);
-      const cgEarnings = (earnings || []).filter((e) => e.caregiver_id === cg.id);
-      const cgTransfers = (transfers || []).filter((t) => t.caregiver_id === cg.id && t.status === "created");
-      const cgPayouts = (payouts || []).filter((p) => p.caregiver_id === cg.id);
+      const cgEarnings = filteredEarnings.filter((e) => e.caregiver_id === cg.id);
+      const cgActiveEarnings = cgEarnings.filter(
+        (e) => e.effective_status !== "refunded" && e.effective_status !== "disputed"
+      );
+      const cgTransfers = filteredTransfers.filter((t) => t.caregiver_id === cg.id && t.status === "created");
+      const cgPayouts = filteredPayouts.filter((p) => p.caregiver_id === cg.id);
 
-      const grossRevCents = cgEarnings
-        .filter((e) => e.status !== "refunded")
-        .reduce((s, e) => s + (e.gross_amount_cents || 0), 0);
-      const totalEarnedCents = cgEarnings
-        .filter((e) => e.status !== "refunded" && e.status !== "disputed")
-        .reduce((s, e) => s + (e.net_amount_cents || 0), 0);
-      const pendingCents = cgEarnings
-        .filter((e) => e.status === "pending" || e.status === "eligible")
+      const grossRevCents = cgActiveEarnings.reduce((s, e) => s + (e.gross_amount_cents || 0), 0);
+      const totalEarnedCents = cgActiveEarnings.reduce((s, e) => s + (e.net_amount_cents || 0), 0);
+      const pendingCents = cgActiveEarnings
+        .filter((e) => e.effective_status === "pending" || e.effective_status === "eligible")
         .reduce((s, e) => s + (e.net_amount_cents || 0), 0);
       const paidOutCents = cgPayouts
         .filter((p) => p.status === "paid")
@@ -155,7 +191,7 @@ export async function GET(req: NextRequest) {
         stripeAccountId: conn?.stripe_account_id || null,
         onboardingStatus: conn?.onboarding_status || "not_started",
         payoutsEnabled: Boolean(conn?.payouts_enabled),
-        totalJobs: cgEarnings.length,
+        totalJobs: cgActiveEarnings.length,
         totalRevenueCents: grossRevCents,
         totalEarningsCents: totalEarnedCents,
         pendingEarningsCents: pendingCents,
@@ -180,11 +216,16 @@ export async function GET(req: NextRequest) {
         totalRefundsCents,
         netPlatformRevenueCents,
         activeEscrowCents,
+        activeBookingsCount: activeEarnings.length,
+        expectedCaregiverNetCents,
+        caregiverNetVarianceCents,
       },
       caregivers: caregiverRows,
-      recentBookings: enrichedBookings,
-      failedPayouts: (payouts || []).filter((p) => p.status === "failed" || p.status === "canceled"),
-      disputesAndRefunds: (earnings || []).filter((e) => e.status === "refunded" || e.status === "disputed"),
+      recentBookings: filteredBookings,
+      failedPayouts: filteredPayouts.filter((p) => p.status === "failed" || p.status === "canceled"),
+      disputesAndRefunds: filteredEarnings.filter(
+        (e) => e.effective_status === "refunded" || e.effective_status === "disputed"
+      ),
     });
 
     if (refreshedTokens) {

@@ -26,6 +26,11 @@ interface FamilyPaymentItem {
   location?: string;
   bookingStatus: string;
   paymentStatus: string;
+  displayStatus?: string;
+  approvalLabel?: string;
+  isEscrowHeld?: boolean;
+  isReleased?: boolean;
+  isDisputed?: boolean;
   paymentIntentId?: string | null;
   totalAmount: number;
   currency: string;
@@ -40,6 +45,8 @@ export default function FamilyPaymentsPage() {
   const [loading, setLoading] = useState(true);
   const [payments, setPayments] = useState<FamilyPaymentItem[]>([]);
   const [totalPaidEUR, setTotalPaidEUR] = useState(0);
+  const [escrowHeldEUR, setEscrowHeldEUR] = useState(0);
+  const [totalRefundedEUR, setTotalRefundedEUR] = useState(0);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [issueBookingId, setIssueBookingId] = useState<string | null>(null);
   const [issueReason, setIssueReason] = useState('');
@@ -53,6 +60,8 @@ export default function FamilyPaymentsPage() {
       if (res.ok) {
         setPayments(data.payments || []);
         setTotalPaidEUR(data.totalPaidEUR ?? data.totalPaidUSD ?? 0);
+        setEscrowHeldEUR(data.escrowHeldEUR ?? 0);
+        setTotalRefundedEUR(data.totalRefundedEUR ?? 0);
       }
     } finally {
       setLoading(false);
@@ -102,9 +111,29 @@ export default function FamilyPaymentsPage() {
             View all paid bookings, download receipts, and approve caregiver job completion before payout release.
           </p>
         </div>
-        <div className="rounded-2xl border border-blue-200 bg-blue-50 px-5 py-3 text-right">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-blue-600">Total Paid (EUR)</p>
-          <p className="text-xl font-black text-blue-900">{formatCurrency(totalPaidEUR)}</p>
+        {totalRefundedEUR > 0 && (
+          <span className="rounded-full border border-rose-200 bg-rose-50 px-3.5 py-1.5 text-xs font-bold text-rose-700">
+            Refunded: {formatCurrency(totalRefundedEUR)}
+          </span>
+        )}
+      </div>
+
+      {/* 3 Streamlined Family KPI Cards */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Total Paid</p>
+          <p className="mt-2 text-2xl font-black text-slate-900">{formatCurrency(totalPaidEUR)}</p>
+          <p className="mt-1 text-[11px] font-semibold text-slate-500">Active &amp; completed paid bookings</p>
+        </div>
+        <div className="rounded-2xl border border-blue-200 bg-blue-50/60 p-5 shadow-xs">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-blue-600">Held Safely (Escrow)</p>
+          <p className="mt-2 text-2xl font-black text-blue-900">{formatCurrency(escrowHeldEUR)}</p>
+          <p className="mt-1 text-[11px] font-semibold text-blue-700">Released only after you approve</p>
+        </div>
+        <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-5 shadow-xs">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-amber-700">Pending Approvals</p>
+          <p className="mt-2 text-2xl font-black text-amber-900">{pendingApprovals.length}</p>
+          <p className="mt-1 text-[11px] font-semibold text-amber-700">Jobs waiting for your confirmation</p>
         </div>
       </div>
 
@@ -185,14 +214,16 @@ export default function FamilyPaymentsPage() {
                     <td className="py-3 pr-3">
                       <span
                         className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase ${
-                          p.bookingStatus === 'completed'
+                          p.isReleased || p.bookingStatus === 'completed'
                             ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
                             : p.needsCompletionApproval
                             ? 'border-amber-200 bg-amber-50 text-amber-700'
+                            : p.paymentStatus === 'refunded' || p.paymentStatus === 'failed' || p.isDisputed
+                            ? 'border-rose-200 bg-rose-50 text-rose-700'
                             : 'border-blue-200 bg-blue-50 text-blue-700'
                         }`}
                       >
-                        {p.needsCompletionApproval ? 'Awaiting Your Approval' : p.paymentStatus}
+                        {p.displayStatus || (p.needsCompletionApproval ? 'Awaiting Your Approval' : p.paymentStatus)}
                       </span>
                     </td>
                     <td className="py-3 text-right">
@@ -276,7 +307,7 @@ export default function FamilyPaymentsPage() {
                 <span>{formatCurrency(selectedReceipt.totalAmount)}</span>
               </div>
               <div className="flex justify-between text-[11px]"><span className="text-slate-400">PaymentIntent</span><span className="font-mono">{selectedReceipt.paymentIntentId || '—'}</span></div>
-              <div className="flex justify-between text-[11px]"><span className="text-slate-400">Approval Status</span><span className="font-bold">{selectedReceipt.familyApprovedAt ? 'Approved by Family' : 'Pending Approval'}</span></div>
+              <div className="flex justify-between text-[11px]"><span className="text-slate-400">Approval Status</span><span className="font-bold">{selectedReceipt.approvalLabel || (selectedReceipt.familyApprovedAt ? 'Approved by You' : selectedReceipt.displayStatus || 'In Progress')}</span></div>
             </div>
             <div className="mt-5 flex justify-end">
               <button

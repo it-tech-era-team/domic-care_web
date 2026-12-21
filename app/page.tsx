@@ -737,7 +737,7 @@ export default function Home() {
                             {cg.city || 'Available'}
                           </span>
                           <span className="text-[11px] font-extrabold text-blue-600">
-                            ${cg.hourlyRate}/hr
+                            €{cg.hourlyRate}/hr
                           </span>
                         </div>
                       </div>
