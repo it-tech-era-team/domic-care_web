@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { useCareConnect } from '@/context/useCareConnect';
 import ModalPortal from '@/components/ModalPortal';
+import PaymentsFaqAccordion, { CAREGIVER_PAYMENT_FAQS } from '@/components/PaymentsFaqAccordion';
 import {
   Wallet,
   Building2,
@@ -98,6 +100,19 @@ interface WalletTransaction {
 }
 
 const fmtCents = (cents: number) => `€${((cents || 0) / 100).toFixed(2)}`;
+
+const fmtDateTime = (iso?: string | null) => {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+};
 
 const statusBadgeClass = (status: string) => {
   const s = (status || '').toLowerCase();
@@ -454,6 +469,7 @@ export default function CaregiverWalletPage() {
               <p className="text-sm font-extrabold text-rose-900">
                 Payout Failed ({fmtCents(fp.amount_cents)}) — {fp.failure_code || 'bank_error'}
               </p>
+              <p className="mt-0.5 text-[11px] font-semibold text-rose-500">{fmtDateTime(fp.created_at)}</p>
               <p className="mt-0.5 text-xs font-medium text-rose-700">
                 {fp.friendly_failure_message || 'Your payout could not be completed. Please review your bank details.'}
               </p>
@@ -682,6 +698,7 @@ export default function CaregiverWalletPage() {
               <thead>
                 <tr className="border-b border-slate-200 text-[11px] font-bold uppercase text-slate-400">
                   <th className="py-3 pr-3">Booking</th>
+                  <th className="py-3 pr-3">Paid Date &amp; Time</th>
                   <th className="py-3 pr-3">Family</th>
                   <th className="py-3 pr-3">Service</th>
                   <th className="py-3 pr-3">Gross</th>
@@ -700,6 +717,12 @@ export default function CaregiverWalletPage() {
                   return (
                     <tr key={e.id} className="hover:bg-slate-50/70">
                       <td className="py-3 pr-3 font-bold text-slate-900">#{e.booking_id.slice(0, 8)}</td>
+                      <td className="py-3 pr-3 text-[11px] text-slate-500 whitespace-nowrap">
+                        <p className="font-semibold text-slate-700">{fmtDateTime(e.created_at)}</p>
+                        {b?.family_approved_at && (
+                          <p className="text-[10px] text-emerald-600">Approved: {fmtDateTime(b.family_approved_at)}</p>
+                        )}
+                      </td>
                       <td className="py-3 pr-3 font-semibold text-slate-700">{fam?.full_name || 'Family'}</td>
                       <td className="py-3 pr-3 font-medium text-slate-600">{svc?.name || 'Care'}</td>
                       <td className="py-3 pr-3 font-bold text-slate-800">{fmtCents(e.gross_amount_cents)}</td>
@@ -810,6 +833,20 @@ export default function CaregiverWalletPage() {
             </button>
           </div>
         )}
+      </div>
+
+      {/* Caregiver Payment FAQs */}
+      <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-extrabold text-slate-900">Payment &amp; Payout FAQs</h2>
+            <p className="text-xs font-medium text-slate-500">Common questions about fees, clearing windows, and bank payouts.</p>
+          </div>
+          <Link href="/how-payments-work" className="text-xs font-bold text-blue-600 hover:underline">
+            Full Guide →
+          </Link>
+        </div>
+        <PaymentsFaqAccordion items={CAREGIVER_PAYMENT_FAQS} compact />
       </div>
 
       {/* Retry Payout Confirmation Modal */}

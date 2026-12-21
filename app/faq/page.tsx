@@ -5,8 +5,13 @@ import Link from "next/link";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import {
+  FAMILY_PAYMENT_FAQS,
+  CAREGIVER_PAYMENT_FAQS,
+} from "@/components/PaymentsFaqAccordion";
+import {
   ArrowRight,
   ChevronDown,
+  CreditCard,
   HeartHandshake,
   HelpCircle,
   LayoutGrid,
@@ -19,7 +24,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-type CategoryId = "services" | "caregivers" | "pricing" | "start";
+type CategoryId = "services" | "caregivers" | "pricing" | "payments" | "start";
 
 interface FAQItem {
   id: string;
@@ -32,6 +37,7 @@ const categories: { id: CategoryId; label: string; icon: LucideIcon }[] = [
   { id: "services", label: "Our services", icon: HeartHandshake },
   { id: "caregivers", label: "Caregivers & safety", icon: UserCheck },
   { id: "pricing", label: "Pricing & contracts", icon: Wallet },
+  { id: "payments", label: "Payments & wallet", icon: CreditCard },
   { id: "start", label: "Getting started", icon: Compass },
 ];
 
@@ -148,6 +154,12 @@ const faqs: FAQItem[] = [
     answer:
       "In many cases, we can start providing care within 24 to 48 hours of your initial inquiry. If it's an emergency, we will do our utmost to expedite the process and get a caregiver to you sooner.",
   },
+  ...[...FAMILY_PAYMENT_FAQS, ...CAREGIVER_PAYMENT_FAQS].map((item) => ({
+    id: item.id,
+    category: "payments" as CategoryId,
+    question: item.question,
+    answer: item.answer,
+  })),
 ];
 
 export default function FAQPage() {

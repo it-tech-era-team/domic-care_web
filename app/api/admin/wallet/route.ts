@@ -57,7 +57,7 @@ export async function GET(req: NextRequest) {
       supabase
         .from("bookings")
         .select(`
-          id, user_id, caregiver_id, status, payment_status, total_amount, platform_fee, stripe_fee, caregiver_payout, created_at,
+          id, user_id, caregiver_id, status, payment_status, total_amount, platform_fee, stripe_fee, caregiver_payout, family_approved_at, completion_requested_at, created_at,
           services ( name ),
           profiles!bookings_user_id_fkey ( full_name, email ),
           caregiver_profiles ( profiles ( full_name, email ) )
@@ -184,6 +184,23 @@ export async function GET(req: NextRequest) {
         0
       );
 
+      const cgLastPayout = cgPayouts
+        .map((p) => p.created_at)
+        .filter(Boolean)
+        .sort()
+        .reverse()[0] || null;
+      const cgLastEarning = cgEarnings
+        .map((e) => e.created_at)
+        .filter(Boolean)
+        .sort()
+        .reverse()[0] || null;
+      const lastActivityAt =
+        cgLastPayout && cgLastEarning
+          ? new Date(cgLastPayout) > new Date(cgLastEarning)
+            ? cgLastPayout
+            : cgLastEarning
+          : cgLastPayout || cgLastEarning || null;
+
       return {
         caregiverId: cg.id,
         fullName: prof?.full_name || "Caregiver",
@@ -198,11 +215,14 @@ export async function GET(req: NextRequest) {
         totalWithdrawalsCents: paidOutCents,
         failedPayoutsCount: cgPayouts.filter((p) => p.status === "failed" || p.status === "canceled").length,
         availableBalanceCents: Math.max(0, transferredCents - paidOutCents - inFlightCents),
+        lastPayoutAt: cgLastPayout,
+        lastActivityAt,
       };
     });
 
     const response = NextResponse.json({
       currency: "EUR",
+      appliedRange: { from: from || null, to: to || null },
       policy,
       overview: {
         totalBookingRevenueCents,

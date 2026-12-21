@@ -82,6 +82,7 @@ export default function Footer() {
               {[
                 { label: 'Help Center', href: '/help' },
                 { label: 'FAQs', href: '/faq' },
+                { label: 'How Payments Work', href: '/how-payments-work' },
                 { label: 'Privacy Policy', href: '/privacy' },
                 { label: 'Terms of Service', href: '/terms' },
               ].map((item) => (

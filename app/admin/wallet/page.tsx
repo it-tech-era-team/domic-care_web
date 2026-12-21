@@ -3,6 +3,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useCareConnect } from '@/context/useCareConnect';
+import ModalPortal from '@/components/ModalPortal';
+import PaymentsFaqAccordion, { ADMIN_WALLET_FAQS } from '@/components/PaymentsFaqAccordion';
 import {
   Euro,
   TrendingUp,
@@ -17,9 +19,24 @@ import {
   ArrowUpRight,
   Settings,
   CheckCircle2,
+  HelpCircle,
+  X,
 } from 'lucide-react';
 
 const fmtCents = (cents: number) => `€${((cents || 0) / 100).toFixed(2)}`;
+
+const fmtDateTime = (iso?: string | null) => {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+};
 
 const statusBadge = (status: string) => {
   const s = (status || '').toLowerCase();
@@ -51,6 +68,8 @@ export default function AdminWalletPage() {
   const [minPayoutEUR, setMinPayoutEUR] = useState('50');
   const [savingPolicy, setSavingPolicy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [showAdminGuide, setShowAdminGuide] = useState(false);
+  const [adminGuideTab, setAdminGuideTab] = useState<'overview' | 'faqs'>('overview');
 
   const computeDates = (preset: typeof rangePreset) => {
     const now = new Date();
@@ -204,6 +223,14 @@ export default function AdminWalletPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
+            type="button"
+            onClick={() => setShowAdminGuide(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100 cursor-pointer"
+          >
+            <HelpCircle className="h-3.5 w-3.5" />
+            Admin Wallet Guide
+          </button>
+          <button
             onClick={() => loadAdminWallet()}
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
           >
@@ -251,6 +278,11 @@ export default function AdminWalletPage() {
               <button onClick={() => loadAdminWallet('custom')} className="rounded-xl bg-slate-900 px-3 py-1.5 text-xs font-bold text-white">Apply</button>
             </div>
           )}
+          {(data?.appliedRange?.from || data?.appliedRange?.to) && (
+            <span className="text-[11px] font-semibold text-slate-500 ml-1">
+              {data.appliedRange.from || 'Start'} → {data.appliedRange.to || 'Today'}
+            </span>
+          )}
         </div>
         <div className="relative">
           <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
@@ -292,7 +324,7 @@ export default function AdminWalletPage() {
           },
           {
             label: 'Paid to Banks',
-            sub: 'Settled to caregiver bank accounts',
+            sub: 'Settled in selected range (by payout date)',
             val: fmtCents(ov.totalBankPayoutsCents),
             accent: 'text-teal-700',
           },
@@ -308,36 +340,6 @@ export default function AdminWalletPage() {
             <p className="mt-1 text-[11px] font-semibold text-slate-500">{c.sub}</p>
           </div>
         ))}
-      </div>
-
-      {/* Compact Secondary Status Pills & Reconciliation Note */}
-      <div className="flex flex-wrap items-center gap-2 text-xs">
-        <span className="rounded-full border border-slate-200 bg-white px-3 py-1 font-semibold text-slate-600">
-          Sent to Connect: <strong className="text-slate-900">{fmtCents(ov.totalTransfersCents)}</strong>
-        </span>
-        {(ov.pendingPayoutsCents || 0) > 0 && (
-          <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 font-semibold text-amber-800">
-            In Transit to Banks: <strong>{fmtCents(ov.pendingPayoutsCents)}</strong>
-          </span>
-        )}
-        {(ov.failedPayoutsCents || 0) > 0 && (
-          <span className="rounded-full border border-rose-200 bg-rose-50 px-3 py-1 font-semibold text-rose-800">
-            Failed Payouts: <strong>{fmtCents(ov.failedPayoutsCents)}</strong>
-          </span>
-        )}
-        {(ov.totalRefundsCents || 0) > 0 && (
-          <span className="rounded-full border border-rose-200 bg-rose-50 px-3 py-1 font-semibold text-rose-800">
-            Refunded: <strong>{fmtCents(ov.totalRefundsCents)}</strong>
-          </span>
-        )}
-        {Math.abs(ov.caregiverNetVarianceCents || 0) > 1 && (
-          <span
-            className="rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 font-semibold text-indigo-800"
-            title="Historical transferred bookings where Stripe processing fees were backfilled after settlement."
-          >
-            Historical Fee Variance: <strong>{fmtCents(ov.caregiverNetVarianceCents)}</strong>
-          </span>
-        )}
       </div>
 
       {/* Policy Settings */}
@@ -390,9 +392,12 @@ export default function AdminWalletPage() {
           <div className="space-y-2">
             {data.failedPayouts.map((fp: any) => (
               <div key={fp.id} className="flex flex-wrap items-center justify-between rounded-xl bg-white p-3 text-xs">
-                <span className="font-bold text-slate-800">
-                  Payout {fp.stripe_payout_id} ({fmtCents(fp.amount_cents)}) — {fp.failure_code || 'failed'}
-                </span>
+                <div>
+                  <span className="font-bold text-slate-800">
+                    Payout {fp.stripe_payout_id} ({fmtCents(fp.amount_cents)}) — {fp.failure_code || 'failed'}
+                  </span>
+                  <p className="text-[11px] font-medium text-slate-400">{fmtDateTime(fp.created_at)}</p>
+                </div>
                 <Link href={`/admin/wallet/caregivers/${fp.caregiver_id}`} className="font-bold text-blue-600 hover:underline">
                   Inspect Caregiver →
                 </Link>
@@ -421,6 +426,7 @@ export default function AdminWalletPage() {
                 <th className="py-3 pr-3">Pending</th>
                 <th className="py-3 pr-3">Withdrawn</th>
                 <th className="py-3 pr-3">Available</th>
+                <th className="py-3 pr-3">Last Activity</th>
                 <th className="py-3 pr-3">Failed</th>
                 <th className="py-3 text-right">Profile</th>
               </tr>
@@ -444,6 +450,7 @@ export default function AdminWalletPage() {
                   <td className="py-3 pr-3 font-semibold text-amber-700">{fmtCents(c.pendingEarningsCents)}</td>
                   <td className="py-3 pr-3 font-semibold">{fmtCents(c.totalWithdrawalsCents)}</td>
                   <td className="py-3 pr-3 font-black text-blue-700">{fmtCents(c.availableBalanceCents)}</td>
+                  <td className="py-3 pr-3 text-[11px] font-medium text-slate-500 whitespace-nowrap">{fmtDateTime(c.lastActivityAt)}</td>
                   <td className="py-3 pr-3 font-bold text-rose-600">{c.failedPayoutsCount}</td>
                   <td className="py-3 text-right">
                     <Link
@@ -486,6 +493,7 @@ export default function AdminWalletPage() {
             <thead>
               <tr className="border-b border-slate-200 text-[11px] font-bold uppercase text-slate-400">
                 <th className="py-3 pr-3">Booking</th>
+                <th className="py-3 pr-3">Date &amp; Time</th>
                 <th className="py-3 pr-3">Family</th>
                 <th className="py-3 pr-3">Caregiver</th>
                 <th className="py-3 pr-3">Gross</th>
@@ -505,6 +513,12 @@ export default function AdminWalletPage() {
                 return (
                   <tr key={b.id} className="hover:bg-slate-50/70">
                     <td className="py-2.5 pr-3 font-bold">#{b.id.slice(0, 8)}</td>
+                    <td className="py-2.5 pr-3 text-[11px] text-slate-500 whitespace-nowrap">
+                      <p className="font-semibold text-slate-700">{fmtDateTime(b.created_at)}</p>
+                      {b.family_approved_at && (
+                        <p className="text-[10px] text-emerald-600">Approved: {fmtDateTime(b.family_approved_at)}</p>
+                      )}
+                    </td>
                     <td className="py-2.5 pr-3">{fam || 'Family'}</td>
                     <td className="py-2.5 pr-3">{cg || 'Caregiver'}</td>
                     <td className="py-2.5 pr-3 font-bold">€{Number(b.total_amount || 0).toFixed(2)}</td>
@@ -528,6 +542,83 @@ export default function AdminWalletPage() {
           </table>
         </div>
       </div>
+      {/* Admin Internal Wallet Guide Modal (Not Public) */}
+      {showAdminGuide && (
+        <ModalPortal>
+          <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+            <div className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div>
+                  <h3 className="text-lg font-black text-slate-900">Admin Wallet Guide &amp; FAQs (Internal)</h3>
+                  <p className="text-xs font-medium text-slate-500">KPI formulas, date filter behavior, and internal troubleshooting FAQs.</p>
+                </div>
+                <button onClick={() => setShowAdminGuide(false)} className="text-slate-400 hover:text-slate-600 cursor-pointer">
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+              <div className="mt-4 flex items-center gap-2 border-b border-slate-100 pb-3">
+                <button
+                  type="button"
+                  onClick={() => setAdminGuideTab('overview')}
+                  className={`rounded-xl px-3.5 py-1.5 text-xs font-bold cursor-pointer ${
+                    adminGuideTab === 'overview' ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  Overview &amp; Formulas
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAdminGuideTab('faqs')}
+                  className={`rounded-xl px-3.5 py-1.5 text-xs font-bold cursor-pointer ${
+                    adminGuideTab === 'faqs' ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  Admin FAQs ({ADMIN_WALLET_FAQS.length})
+                </button>
+              </div>
+              {adminGuideTab === 'overview' ? (
+                <div className="mt-4 space-y-4 text-xs text-slate-700">
+                  <div className="rounded-2xl bg-slate-50 p-4 space-y-2">
+                    <p className="font-extrabold text-slate-900">6 KPI Card Formulas (Active = excl. refunded &amp; disputed)</p>
+                    <ul className="list-disc pl-4 space-y-1">
+                      <li><strong>Total Booking Revenue:</strong> Gross paid bookings (<code>caregiver_earnings.created_at</code>).</li>
+                      <li><strong>Platform Revenue (12%):</strong> 12% commission minus platform-borne Stripe fees.</li>
+                      <li><strong>Caregiver Earnings:</strong> Strict formula <code>Gross − 12% − caregiver Stripe fee</code>.</li>
+                      <li><strong>In Escrow (Pending):</strong> Active paid jobs not yet transferred to Stripe Connect.</li>
+                      <li><strong>Paid to Banks:</strong> Settled Stripe payouts (<code>stripe_payouts.created_at</code>).</li>
+                      <li><strong>Stripe Fees:</strong> Actual card processing fees from Stripe BalanceTransaction.</li>
+                    </ul>
+                  </div>
+                  <div className="rounded-2xl bg-amber-50 border border-amber-200 p-4 space-y-1">
+                    <p className="font-extrabold text-amber-900">Why &ldquo;This Week&rdquo; can show €0.00 Revenue and a Paid to Banks amount</p>
+                    <p className="text-amber-800">
+                      Bookings are filtered by <strong>payment date</strong> (<code>earnings.created_at</code>), while bank payouts are filtered by <strong>payout settlement date</strong> (<code>payouts.created_at</code>). If a booking was paid last week and its bank payout settled this week, it appears in Paid to Banks this week.
+                    </p>
+                  </div>
+                  <div className="rounded-2xl bg-blue-50 border border-blue-200 p-4 space-y-1">
+                    <p className="font-extrabold text-blue-900">Policy Settings Note</p>
+                    <p className="text-blue-800">
+                      You can configure <strong>Stripe Fee Bearer</strong> and <strong>Minimum Payout (€)</strong> from this page for future bookings.
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="mt-4">
+                  <PaymentsFaqAccordion items={ADMIN_WALLET_FAQS} compact />
+                </div>
+              )}
+              <div className="mt-5 flex justify-end">
+                <button
+                  onClick={() => setShowAdminGuide(false)}
+                  className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800 cursor-pointer"
+                >
+                  Close Guide
+                </button>
+              </div>
+            </div>
+          </div>
+        </ModalPortal>
+      )}
     </div>
   );
 }

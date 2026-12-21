@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useCareConnect } from '@/context/useCareConnect';
 import ModalPortal from '@/components/ModalPortal';
+import PaymentsFaqAccordion, { FAMILY_PAYMENT_FAQS } from '@/components/PaymentsFaqAccordion';
 import { formatCurrency } from '@/lib/currency';
 import {
   CreditCard,
@@ -14,7 +16,21 @@ import {
   X,
   Loader2,
   ShieldCheck,
+  HelpCircle,
 } from 'lucide-react';
+
+const fmtDateTime = (iso?: string | null) => {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+};
 
 interface FamilyPaymentItem {
   bookingId: string;
@@ -108,7 +124,11 @@ export default function FamilyPaymentsPage() {
         <div>
           <h1 className="text-2xl font-black tracking-tight text-slate-900">Payments &amp; Approvals</h1>
           <p className="text-sm font-medium text-slate-500">
-            View all paid bookings, download receipts, and approve caregiver job completion before payout release.
+            View all paid bookings, download receipts, and approve caregiver job completion before payout release.{' '}
+            <Link href="/how-payments-work" className="font-bold text-blue-600 hover:underline inline-flex items-center gap-1">
+              <HelpCircle className="h-3.5 w-3.5" />
+              How payments work
+            </Link>
           </p>
         </div>
         {totalRefundedEUR > 0 && (
@@ -154,7 +174,7 @@ export default function FamilyPaymentsPage() {
                   Did {item.caregiverName} complete {item.serviceName}?
                 </p>
                 <p className="mt-1 text-xs font-medium text-slate-600">
-                  Booking #{item.bookingId.slice(0, 8)} • {new Date(item.startDate).toLocaleDateString()} • Amount Held: {formatCurrency(item.totalAmount)}
+                  Booking #{item.bookingId.slice(0, 8)} • Paid: {fmtDateTime(item.createdAt)} • Amount Held: {formatCurrency(item.totalAmount)}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -197,7 +217,7 @@ export default function FamilyPaymentsPage() {
                   <th className="py-3 pr-3">Booking</th>
                   <th className="py-3 pr-3">Caregiver</th>
                   <th className="py-3 pr-3">Service</th>
-                  <th className="py-3 pr-3">Date</th>
+                  <th className="py-3 pr-3">Paid Date &amp; Time</th>
                   <th className="py-3 pr-3">Amount Paid</th>
                   <th className="py-3 pr-3">Status</th>
                   <th className="py-3 text-right">Receipt</th>
@@ -209,7 +229,10 @@ export default function FamilyPaymentsPage() {
                     <td className="py-3 pr-3 font-bold text-slate-900">#{p.bookingId.slice(0, 8)}</td>
                     <td className="py-3 pr-3 font-semibold text-slate-700">{p.caregiverName}</td>
                     <td className="py-3 pr-3 font-medium text-slate-600">{p.serviceName}</td>
-                    <td className="py-3 pr-3 font-medium text-slate-500">{new Date(p.startDate).toLocaleDateString()}</td>
+                    <td className="py-3 pr-3 text-[11px] font-medium text-slate-500 whitespace-nowrap">
+                      <p className="font-semibold text-slate-700">{fmtDateTime(p.createdAt)}</p>
+                      <p className="text-[10px] text-slate-400">Service: {new Date(p.startDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}</p>
+                    </td>
                     <td className="py-3 pr-3 font-black text-slate-900">{formatCurrency(p.totalAmount)}</td>
                     <td className="py-3 pr-3">
                       <span
@@ -241,6 +264,20 @@ export default function FamilyPaymentsPage() {
             </table>
           </div>
         )}
+      </div>
+
+      {/* Family Payment FAQs */}
+      <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-extrabold text-slate-900">Payment &amp; Escrow FAQs</h2>
+            <p className="text-xs font-medium text-slate-500">Quick answers about approvals, refunds, receipts, and escrow safety.</p>
+          </div>
+          <Link href="/how-payments-work" className="text-xs font-bold text-blue-600 hover:underline">
+            Full Guide →
+          </Link>
+        </div>
+        <PaymentsFaqAccordion items={FAMILY_PAYMENT_FAQS} compact />
       </div>
 
       {/* Report Issue Modal */}
@@ -301,7 +338,11 @@ export default function FamilyPaymentsPage() {
             <div className="mt-4 space-y-2.5 text-xs">
               <div className="flex justify-between"><span className="text-slate-500">Caregiver</span><span className="font-bold">{selectedReceipt.caregiverName}</span></div>
               <div className="flex justify-between"><span className="text-slate-500">Service</span><span className="font-bold">{selectedReceipt.serviceName}</span></div>
-              <div className="flex justify-between"><span className="text-slate-500">Service Date</span><span className="font-bold">{new Date(selectedReceipt.startDate).toLocaleDateString()}</span></div>
+              <div className="flex justify-between"><span className="text-slate-500">Service Date</span><span className="font-bold">{new Date(selectedReceipt.startDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}</span></div>
+              <div className="flex justify-between"><span className="text-slate-500">Paid Date &amp; Time</span><span className="font-bold">{fmtDateTime(selectedReceipt.createdAt)}</span></div>
+              {selectedReceipt.familyApprovedAt && (
+                <div className="flex justify-between"><span className="text-slate-500">Approved Date &amp; Time</span><span className="font-bold text-emerald-700">{fmtDateTime(selectedReceipt.familyApprovedAt)}</span></div>
+              )}
               <div className="flex justify-between border-t border-slate-200 pt-2 text-sm font-black text-slate-900">
                 <span>Total Paid</span>
                 <span>{formatCurrency(selectedReceipt.totalAmount)}</span>
