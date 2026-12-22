@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
+import { buildSetCookieHeader } from "@/lib/web-session";
 import type { User } from "@supabase/supabase-js";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -7,6 +8,11 @@ export const OAUTH_PKCE_COOKIE = "sb_google_pkce_verifier";
 export const OAUTH_ROLE_COOKIE = "sb_google_role";
 export const OAUTH_MODE_COOKIE = "sb_google_mode";
 export const OAUTH_PENDING_COOKIE = "sb_google_pending_signup";
+export const OAUTH_TEMP_COOKIE_NAMES = [
+  OAUTH_PKCE_COOKIE,
+  OAUTH_ROLE_COOKIE,
+  OAUTH_MODE_COOKIE,
+] as const;
 
 /**
  * Creates a request/response-scoped Supabase client configured for PKCE OAuth
@@ -305,6 +311,70 @@ export function getCookieDomain(req: NextRequest): string | undefined {
   return undefined;
 }
 
+function appendClearCookieHeaders(
+  res: NextResponse,
+  name: string,
+  domain?: string,
+  secure: boolean = process.env.NODE_ENV === "production"
+) {
+  res.headers.append(
+    "Set-Cookie",
+    buildSetCookieHeader(name, "", {
+      maxAge: 0,
+      path: "/",
+      httpOnly: true,
+      secure,
+      sameSite: "Lax",
+    })
+  );
+  if (domain) {
+    res.headers.append(
+      "Set-Cookie",
+      buildSetCookieHeader(name, "", {
+        maxAge: 0,
+        path: "/",
+        domain,
+        httpOnly: true,
+        secure,
+        sameSite: "Lax",
+      })
+    );
+  }
+}
+
+/**
+ * Clears temporary Google OAuth cookies using direct Set-Cookie header appends
+ * so it never overwrites auth cookies written by setAuthCookies() on the same NextResponse.
+ */
+export function clearOAuthTempCookies(res: NextResponse, domain?: string) {
+  for (const name of OAUTH_TEMP_COOKIE_NAMES) {
+    appendClearCookieHeaders(res, name, domain);
+  }
+}
+
+export function setOAuthPendingCookie(
+  res: NextResponse,
+  payload: string,
+  domain?: string
+) {
+  const secure = process.env.NODE_ENV === "production";
+  res.headers.append(
+    "Set-Cookie",
+    buildSetCookieHeader(OAUTH_PENDING_COOKIE, payload, {
+      httpOnly: true,
+      secure,
+      sameSite: "Lax",
+      path: "/",
+      maxAge: 600,
+      domain,
+    })
+  );
+}
+
+export function clearOAuthPendingCookie(res: NextResponse, domain?: string) {
+  appendClearCookieHeaders(res, OAUTH_PENDING_COOKIE, domain);
+}
+
 export function applyPkceCookie(
   res: NextResponse,
   cookieJar: Record<string, string>,
@@ -317,19 +387,28 @@ export function applyPkceCookie(
   const baseOpts = {
     httpOnly: true,
     secure: isProd,
-    sameSite: "lax" as const,
+    sameSite: "Lax" as const,
     path: "/",
     maxAge: 600,
-    ...(domain ? { domain } : {}),
+    domain,
   };
 
   if (cookieJar[OAUTH_PKCE_COOKIE]) {
-    res.cookies.set(OAUTH_PKCE_COOKIE, cookieJar[OAUTH_PKCE_COOKIE], baseOpts);
+    res.headers.append(
+      "Set-Cookie",
+      buildSetCookieHeader(OAUTH_PKCE_COOKIE, cookieJar[OAUTH_PKCE_COOKIE], baseOpts)
+    );
   }
   if (role === "caregiver" || role === "user") {
-    res.cookies.set(OAUTH_ROLE_COOKIE, role, baseOpts);
+    res.headers.append(
+      "Set-Cookie",
+      buildSetCookieHeader(OAUTH_ROLE_COOKIE, role, baseOpts)
+    );
   }
   if (mode === "login" || mode === "signup") {
-    res.cookies.set(OAUTH_MODE_COOKIE, mode, baseOpts);
+    res.headers.append(
+      "Set-Cookie",
+      buildSetCookieHeader(OAUTH_MODE_COOKIE, mode, baseOpts)
+    );
   }
 }

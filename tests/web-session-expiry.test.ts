@@ -244,3 +244,76 @@ describe('Mobile Bearer Auth Safety & Concurrency Contracts', () => {
     assert.ok(!mobileSrc.includes('session_expires_at'));
   });
 });
+
+describe('Google OAuth Set-Cookie Preservation (No NextResponse.cookies.set Overwrite)', () => {
+  const rootDir = path.resolve(process.cwd());
+
+  it('never mixes res.cookies.set() with setAuthCookies() in OAuth routes or google-auth.ts', () => {
+    const filesToCheck = [
+      'app/api/auth/callback/route.ts',
+      'app/api/auth/google/role/route.ts',
+      'lib/google-auth.ts',
+    ];
+
+    for (const relPath of filesToCheck) {
+      const src = fs.readFileSync(path.join(rootDir, relPath), 'utf8');
+      assert.equal(
+        /\.cookies\.set\(/.test(src),
+        false,
+        `${relPath} must not call .cookies.set() because NextResponse.cookies.set overwrites Set-Cookie headers appended by setAuthCookies()`
+      );
+    }
+  });
+
+  it('preserves all 4 auth cookies when clearing OAuth temp cookies via headers.append on NextResponse.redirect', async () => {
+    const { NextResponse } = await import('next/server.js');
+    const res = NextResponse.redirect('https://domiccare.com/user/dashboard');
+
+    // Simulate setAuthCookies()
+    for (const [name, value] of [
+      ['token', 'access-jwt'],
+      ['refresh_token', 'refresh-jwt'],
+      ['user_role', 'user'],
+      ['session_expires_at', String(Date.now() + 3600_000)],
+    ]) {
+      res.headers.append(
+        'Set-Cookie',
+        buildSetCookieHeader(name, value, {
+          maxAge: 3600,
+          httpOnly: name === 'token' || name === 'refresh_token',
+          secure: true,
+          sameSite: 'Lax',
+          domain: '.domiccare.com',
+        })
+      );
+    }
+
+    // Simulate clearOAuthTempCookies()
+    for (const name of ['sb_google_pkce_verifier', 'sb_google_role', 'sb_google_mode']) {
+      res.headers.append(
+        'Set-Cookie',
+        buildSetCookieHeader(name, '', {
+          maxAge: 0,
+          httpOnly: true,
+          secure: true,
+          sameSite: 'Lax',
+          domain: '.domiccare.com',
+        })
+      );
+    }
+
+    const setCookies = getSetCookies(res.headers);
+    for (const authCookie of WEB_SESSION_COOKIE_NAMES) {
+      assert.ok(
+        setCookies.some((h) => h.startsWith(`${authCookie}=`) && !h.includes('Max-Age=0')),
+        `Expected active auth cookie ${authCookie} to be preserved`
+      );
+    }
+    for (const tempCookie of ['sb_google_pkce_verifier', 'sb_google_role', 'sb_google_mode']) {
+      assert.ok(
+        setCookies.some((h) => h.startsWith(`${tempCookie}=;`) && h.includes('Max-Age=0')),
+        `Expected temp OAuth cookie ${tempCookie} to be cleared`
+      );
+    }
+  });
+});

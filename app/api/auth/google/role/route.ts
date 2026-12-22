@@ -5,6 +5,7 @@ import {
   ensureProfileForOAuthUser,
   getCookieDomain,
   getDashboardPathForRole,
+  clearOAuthPendingCookie,
   OAUTH_PENDING_COOKIE,
 } from "@/lib/google-auth";
 
@@ -67,8 +68,7 @@ export async function POST(req: NextRequest) {
       cookieDomain
     );
 
-    const clearOpts = cookieDomain ? { maxAge: 0, path: "/", domain: cookieDomain } : { maxAge: 0, path: "/" };
-    res.cookies.set(OAUTH_PENDING_COOKIE, "", clearOpts);
+    clearOAuthPendingCookie(res, cookieDomain);
 
     return res;
   } catch (err: any) {

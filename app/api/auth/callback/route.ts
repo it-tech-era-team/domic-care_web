@@ -8,18 +8,11 @@ import {
   getDashboardPathForRole,
   getPublicOrigin,
   getCookieDomain,
-  OAUTH_PKCE_COOKIE,
+  clearOAuthTempCookies,
+  setOAuthPendingCookie,
   OAUTH_ROLE_COOKIE,
   OAUTH_MODE_COOKIE,
-  OAUTH_PENDING_COOKIE,
 } from "@/lib/google-auth";
-
-function clearOAuthTempCookies(res: NextResponse, domain?: string) {
-  const opts = domain ? { maxAge: 0, path: "/", domain } : { maxAge: 0, path: "/" };
-  res.cookies.set(OAUTH_PKCE_COOKIE, "", opts);
-  res.cookies.set(OAUTH_ROLE_COOKIE, "", opts);
-  res.cookies.set(OAUTH_MODE_COOKIE, "", opts);
-}
 
 export async function GET(req: NextRequest) {
   const origin = getPublicOrigin(req);
@@ -68,14 +61,7 @@ export async function GET(req: NextRequest) {
 
       const res = NextResponse.redirect(`${origin}/choose-role`);
       clearOAuthTempCookies(res, cookieDomain);
-      res.cookies.set(OAUTH_PENDING_COOKIE, pendingPayload, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: "lax",
-        path: "/",
-        maxAge: 600,
-        ...(cookieDomain ? { domain: cookieDomain } : {}),
-      });
+      setOAuthPendingCookie(res, pendingPayload, cookieDomain);
       return res;
     }
 
