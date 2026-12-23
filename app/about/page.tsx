@@ -92,7 +92,7 @@ const VALUES = [
 export default function AboutPage() {
   return (
     <main
-      className={`${heading.variable} ${sans.variable} min-h-screen bg-white text-[#0B2A5B] selection:bg-[#1677FF] selection:text-white w-full overflow-x-hidden`}
+      className={`${heading.variable} ${sans.variable} min-h-screen bg-white text-[#0B2A5B] selection:bg-[#1677FF] selection:text-white w-full overflow-x-clip`}
       style={{ fontFamily: 'var(--font-sans), system-ui, sans-serif' }}
     >
       <style>{MOTION_CSS}</style>

@@ -65,51 +65,39 @@ const CATEGORY_CHIPS = [
 const STATIC_FALLBACK_CAREGIVERS: FeaturedCaregiver[] = [
   {
     id: 'fc-1',
-    fullName: 'Sarah Mitchell, RN',
-    avatarUrl: '',
-    bio: 'Registered nurse with 12 years of home care experience.',
-    experienceYears: 12,
-    hourlyRate: 25,
-    city: 'Karachi',
+    fullName: 'Elena Dimitrova, RN',
+    avatarUrl: '/caregivers/elena-dimitrova.jpg',
+    bio: 'Registered nurse with 8 years of home care experience in Sofia.',
+    experienceYears: 8,
+    hourlyRate: 28,
+    city: 'ul. Vitosha 48, Sofia, Bulgaria',
     services: ['Home Nursing', 'Medication'],
     rating: 4.9,
     reviewsCount: 93,
   },
   {
     id: 'fc-2',
-    fullName: 'Ahmed Raza',
-    avatarUrl: '',
-    bio: 'Certified elder care specialist and physiotherapist.',
-    experienceYears: 8,
-    hourlyRate: 22,
-    city: 'Lahore',
-    services: ['Personal Care', 'Physiotherapy'],
+    fullName: 'Georgi Petrov',
+    avatarUrl: '/caregivers/georgi-petrov.jpg',
+    bio: 'Certified physiotherapist specializing in home mobility and recovery in Varna.',
+    experienceYears: 6,
+    hourlyRate: 26,
+    city: 'bul. Knyaz Boris I 72, Varna, Bulgaria',
+    services: ['Physiotherapy', 'Personal Care'],
     rating: 4.8,
     reviewsCount: 71,
   },
   {
     id: 'fc-3',
-    fullName: 'Maria Gonzalez',
-    avatarUrl: '',
-    bio: 'Compassionate companion for seniors and post-surgery patients.',
-    experienceYears: 6,
-    hourlyRate: 20,
-    city: 'Islamabad',
-    services: ['Companionship', 'Post Surgery'],
+    fullName: 'Mariya Ivanova',
+    avatarUrl: '/caregivers/mariya-ivanova.jpg',
+    bio: 'Compassionate elder care specialist with 9 years of experience in Plovdiv.',
+    experienceYears: 9,
+    hourlyRate: 24,
+    city: 'ul. Kapitan Raycho 15, Plovdiv, Bulgaria',
+    services: ['Elder Care', 'Companionship'],
     rating: 4.9,
     reviewsCount: 110,
-  },
-  {
-    id: 'fc-4',
-    fullName: 'James Okonkwo',
-    avatarUrl: '',
-    bio: 'Dementia care specialist with clinical nursing background.',
-    experienceYears: 7,
-    hourlyRate: 21,
-    city: 'Karachi',
-    services: ['Dementia Care', 'Home Nursing'],
-    rating: 4.7,
-    reviewsCount: 48,
   },
 ];
 
@@ -208,7 +196,6 @@ function AvatarFallback({ name, gradient }: { name: string; gradient: string }) 
 export default function Home() {
   const { services: contextServices } = useCareConnect();
   const [servicesList, setServicesList] = useState<Service[]>([]);
-  const [featuredCaregivers, setFeaturedCaregivers] = useState<FeaturedCaregiver[]>([]);
   const [activeChip, setActiveChip] = useState<string>('All');
   const [careTypeOptions, setCareTypeOptions] = useState<string[]>([]);
   const [searchWho, setSearchWho] = useState('');
@@ -239,19 +226,8 @@ export default function Home() {
       });
   }, []);
 
-  // Fetch featured caregivers
-  useEffect(() => {
-    fetch('/api/caregivers/featured')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data?.caregivers?.length > 0) {
-          setFeaturedCaregivers(data.caregivers);
-        } else {
-          setFeaturedCaregivers(STATIC_FALLBACK_CAREGIVERS);
-        }
-      })
-      .catch(() => setFeaturedCaregivers(STATIC_FALLBACK_CAREGIVERS));
-  }, []);
+  // Render curated Bulgarian top-rated caregivers
+  const topRatedCaregivers = STATIC_FALLBACK_CAREGIVERS;
 
   // Default services fallback
   const displayServices =
@@ -283,7 +259,7 @@ export default function Home() {
 
   // ─── RENDER ──────────────────────────────────────────────────────────────────
   return (
-    <div className="flex flex-col min-h-screen bg-white w-full overflow-x-hidden">
+    <div className="flex flex-col min-h-screen bg-white w-full overflow-x-clip">
       <Navbar />
 
       {/* ═══════════════════════════════════════════════════════════════════════
@@ -688,7 +664,7 @@ export default function Home() {
               </div>
 
               <div className="space-y-4">
-                {(featuredCaregivers.length > 0 ? featuredCaregivers : STATIC_FALLBACK_CAREGIVERS).slice(0, 4).map((cg, idx) => {
+                {topRatedCaregivers.slice(0, 3).map((cg, idx) => {
                   const grad = SERVICE_GRADIENTS[idx % SERVICE_GRADIENTS.length];
                   return (
                     <div

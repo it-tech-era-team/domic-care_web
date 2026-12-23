@@ -33,7 +33,7 @@ const FEATURES = [
 const CONTACTS = [
   { icon: Phone, title: 'Phone', main: PHONE.label, href: PHONE.href, sub: 'Mon - Fri, 8:00 AM - 6:00 PM (EST)' },
   { icon: Mail, title: 'Email', main: EMAIL, href: `mailto:${EMAIL}`, sub: 'We’ll respond within 24 hours' },
-  { icon: MapPin, title: 'Office Address', main: 'Street G.S.Rakovski 48 ', sub: 'Pleven, 5800, Bulgaria' },
+  { icon: MapPin, title: 'Office Address', main: 'Pleven, 5800, Bulgaria ', sub: '' },
 ];
 
 export default function ContactPage() {
@@ -85,7 +85,7 @@ export default function ContactPage() {
 
   return (
     <main
-      className={`${heading.variable} ${sans.variable} ${script.variable} min-h-screen bg-white text-[#0B2A5B] w-full overflow-x-hidden`}
+      className={`${heading.variable} ${sans.variable} ${script.variable} min-h-screen bg-white text-[#0B2A5B] w-full overflow-x-clip`}
       style={{ fontFamily: 'var(--font-sans), system-ui, sans-serif' }}
     >
       <Navbar />
