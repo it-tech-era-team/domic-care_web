@@ -71,7 +71,7 @@ const STATIC_FALLBACK_CAREGIVERS: FeaturedCaregiver[] = [
     experienceYears: 8,
     hourlyRate: 28,
     city: 'ul. Vitosha 48, Sofia, Bulgaria',
-    services: ['Home Nursing', 'Medication'],
+    services: ['Elder Care', 'Medication'],
     rating: 4.9,
     reviewsCount: 93,
   },
