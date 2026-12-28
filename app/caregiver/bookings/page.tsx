@@ -7,6 +7,8 @@ import { useCareConnect, Booking } from '@/context/useCareConnect';
 import { formatCurrency } from '@/lib/currency';
 import { formatBookingDateRange, formatBookingTimeRange } from '@/lib/booking-date';
 import StructuredAddressView from '@/components/StructuredAddressView';
+import CareRecipientSummaryCard from '@/components/CareRecipientSummaryCard';
+import VisitTrackingPanel from '@/components/VisitTrackingPanel';
 import {
   Calendar, Clock, Star, AlertTriangle, CheckCircle2,
   XCircle, ChevronRight, MessageSquare, ClipboardList, MapPin,
@@ -15,7 +17,7 @@ import {
 
 export default function CaregiverBookings() {
   const router = useRouter();
-  const { currentUser, bookings, updateBookingStatus, createConversation, submitReview } = useCareConnect();
+  const { currentUser, bookings, refreshData, updateBookingStatus, createConversation, submitReview } = useCareConnect();
 
   // Tab State
   const [activeTab, setActiveTab] = useState<'all' | 'pending' | 'accepted' | 'completed' | 'cancelled'>('all');
@@ -171,6 +173,9 @@ export default function CaregiverBookings() {
                     ) : null}
                   </div>
                   
+                  {b.careRecipient && (
+                    <CareRecipientSummaryCard recipient={b.careRecipient} />
+                  )}
                   {b.notes && (
                     <p className="text-xs text-slate-700 leading-relaxed font-medium bg-slate-50 border border-slate-200/80 rounded-xl p-3 max-w-xl">
                       <strong className="text-slate-900 font-bold">Client notes:</strong> &ldquo;{b.notes}&rdquo;
@@ -179,6 +184,11 @@ export default function CaregiverBookings() {
                   {b.location && (
                     <StructuredAddressView address={b.location} variant="compact" />
                   )}
+                  <VisitTrackingPanel
+                    booking={b}
+                    role="caregiver"
+                    onUpdated={() => refreshData()}
+                  />
 
                   {/* Rating left by family */}
                   {b.status === 'completed' && (b.clientRating || b.rating) && (

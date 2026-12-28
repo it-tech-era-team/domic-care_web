@@ -1,16 +1,19 @@
 import { NextRequest } from "next/server";
-import { createClient } from "@supabase/supabase-js";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { apiSuccess, apiError } from "@/lib/api-response";
-import { sendPasswordResetEmail } from "@/lib/email";
+import { sendPasswordResetOtpEmail } from "@/lib/email";
+import { isValidEmailFormat } from "@/lib/auth-security";
 import {
-  checkResetRateLimit,
-  isValidEmailFormat,
-  resolveCanonicalOrigin,
-} from "@/lib/auth-security";
+  OTP_EXPIRY_SECONDS,
+  OTP_MAX_ATTEMPTS,
+  OTP_RESEND_COOLDOWN_SECONDS,
+  generateSixDigitOtp,
+  getRemainingCooldownSeconds,
+  hashSecret,
+} from "@/lib/password-reset-otp";
 
 const GENERIC_SUCCESS_MESSAGE =
-  "If an active account exists with this email, a password reset link has been sent. Please check your inbox and spam folder.";
+  "If an active account exists with this email, a 6-digit verification code has been sent. Please check your inbox and spam folder.";
 
 export async function POST(req: NextRequest) {
   try {
@@ -20,119 +23,98 @@ export async function POST(req: NextRequest) {
     }
 
     const cleanEmail = email.trim().toLowerCase();
-
-    // 1. Per-email sliding-window rate limit (3 requests / 15 min)
-    const rate = checkResetRateLimit(cleanEmail);
-    if (!rate.allowed) {
-      return apiError(
-        "RATE_LIMITED",
-        `Too many password reset requests. Please try again in ${Math.ceil(rate.retryAfterSeconds / 60)} minute(s).`,
-        429,
-        { retryAfterSeconds: rate.retryAfterSeconds }
-      );
-    }
-
-    const origin = resolveCanonicalOrigin({
-      reqOrigin: req.headers.get("origin"),
-      headerHost: req.headers.get("x-forwarded-host") || req.headers.get("host"),
-      headerProto: req.headers.get("x-forwarded-proto"),
-      appUrl: process.env.NEXT_PUBLIC_APP_URL,
-    });
-    const redirectTo = `${origin}/reset-password`;
-
     const supabaseServer = createServerSupabaseClient();
 
-    // 2. Check if an active profile exists (case-insensitive)
+    // 1. Check if an active profile exists (case-insensitive)
     const { data: profile } = await supabaseServer
       .from("profiles")
       .select("id, full_name, is_deleted, account_status")
       .ilike("email", cleanEmail)
       .maybeSingle();
 
-    // Never return HTTP 500 or leak whether an email exists / was deleted
+    // Never leak whether an email exists or was deleted
     if (!profile || profile.is_deleted || profile.account_status === "deleted") {
-      return apiSuccess({ message: GENERIC_SUCCESS_MESSAGE });
+      return apiSuccess({
+        message: GENERIC_SUCCESS_MESSAGE,
+        resendAfterSeconds: OTP_RESEND_COOLDOWN_SECONDS,
+        expiresInSeconds: OTP_EXPIRY_SECONDS,
+      });
     }
 
-    // 3. Generate secure recovery link via Supabase Admin
-    const { data: linkData, error: linkError } = await supabaseServer.auth.admin.generateLink({
-      type: "recovery",
-      email: cleanEmail,
-      options: {
-        redirectTo,
-      },
-    });
+    // 2. Enforce strict 2-minute resend cooldown per email (persisted in DB)
+    const { data: latestOtp } = await supabaseServer
+      .from("password_reset_otps")
+      .select("id, resend_available_at, used_at")
+      .ilike("email", cleanEmail)
+      .is("used_at", null)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
 
-    if (linkError || !linkData?.properties) {
-      console.error("[POST /api/auth/forgot-password] generateLink failed:", {
-        code: (linkError as any)?.code,
-        status: (linkError as any)?.status,
-        message: linkError?.message,
-        redirectTo,
-      });
-
-      // Fallback: let Supabase send its built-in recovery email directly
-      const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-      const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-      if (url && anonKey) {
-        const anonClient = createClient(url, anonKey, { auth: { persistSession: false } });
-        const { error: fallbackErr } = await anonClient.auth.resetPasswordForEmail(cleanEmail, {
-          redirectTo,
-        });
-        if (!fallbackErr) {
-          return apiSuccess({ message: GENERIC_SUCCESS_MESSAGE });
-        }
-        console.error("[POST /api/auth/forgot-password] Fallback resetPasswordForEmail failed:", fallbackErr.message);
-      }
-
-      if ((linkError as any)?.status === 429 || linkError?.message?.toLowerCase().includes("rate")) {
+    if (latestOtp) {
+      const remaining = getRemainingCooldownSeconds(latestOtp.resend_available_at);
+      if (remaining > 0) {
         return apiError(
-          "RATE_LIMITED",
-          "Too many reset attempts. Please wait a few minutes before requesting another link.",
-          429
+          "OTP_COOLDOWN",
+          `Please wait ${remaining} second(s) before requesting a new verification code.`,
+          429,
+          { retryAfterSeconds: remaining }
         );
       }
+    }
 
+    // 3. Invalidate all previous unused OTPs for this email before issuing a fresh code
+    const now = Date.now();
+    await supabaseServer
+      .from("password_reset_otps")
+      .update({ used_at: new Date(now).toISOString() })
+      .ilike("email", cleanEmail)
+      .is("used_at", null);
+
+    // 4. Generate 6-digit numeric OTP and store SHA-256 hash
+    const otp = generateSixDigitOtp();
+    const otpHash = hashSecret(otp);
+    const resendAvailableAt = new Date(now + OTP_RESEND_COOLDOWN_SECONDS * 1000).toISOString();
+    const expiresAt = new Date(now + OTP_EXPIRY_SECONDS * 1000).toISOString();
+
+    const { error: insertErr } = await supabaseServer.from("password_reset_otps").insert({
+      email: cleanEmail,
+      user_id: profile.id,
+      otp_hash: otpHash,
+      attempts: 0,
+      max_attempts: OTP_MAX_ATTEMPTS,
+      resend_available_at: resendAvailableAt,
+      expires_at: expiresAt,
+    });
+
+    if (insertErr) {
+      console.error("[POST /api/auth/forgot-password] OTP insert error:", insertErr);
       return apiError(
-        "RESET_DELIVERY_FAILED",
-        "We could not dispatch your password reset link right now. Please try again in a few minutes or contact support.",
-        503
+        "OTP_GENERATION_FAILED",
+        "Unable to generate a verification code right now. Please try again shortly.",
+        500
       );
     }
 
-    const hashedToken = linkData.properties.hashed_token;
-    const expiresAt = Date.now() + 60 * 60 * 1000; // Valid for 1 hour
-
-    let resetUrl = "";
-    if (hashedToken) {
-      resetUrl = `${origin}/reset-password?token_hash=${encodeURIComponent(hashedToken)}&type=recovery&email=${encodeURIComponent(cleanEmail)}&exp=${expiresAt}`;
-    } else {
-      resetUrl = linkData?.properties?.action_link || redirectTo;
-      if (!origin.includes("localhost") && resetUrl) {
-        resetUrl = resetUrl
-          .replaceAll("http%3A%2F%2Flocalhost%3A3000", encodeURIComponent(origin))
-          .replaceAll("http://localhost:3000", origin)
-          .replaceAll("http%3A%2F%2Flocalhost", encodeURIComponent(origin))
-          .replaceAll("http://localhost", origin);
-      }
-      if (!resetUrl.includes("email=")) {
-        const separator = resetUrl.includes("?") ? "&" : "?";
-        resetUrl = `${resetUrl}${separator}email=${encodeURIComponent(cleanEmail)}`;
-      }
-    }
-
-    // 4. Dispatch branded DomicCare password reset email via Nodemailer
-    await sendPasswordResetEmail({
+    // 5. Send branded 6-digit OTP email via Hostinger SMTP
+    await sendPasswordResetOtpEmail({
       to: cleanEmail,
       fullName: profile.full_name || "User",
-      resetUrl,
+      otp,
+      expiresMinutes: Math.round(OTP_EXPIRY_SECONDS / 60),
     });
 
     return apiSuccess({
       message: GENERIC_SUCCESS_MESSAGE,
+      resendAfterSeconds: OTP_RESEND_COOLDOWN_SECONDS,
+      expiresInSeconds: OTP_EXPIRY_SECONDS,
     });
   } catch (err: any) {
     console.error("[POST /api/auth/forgot-password] Error:", err);
-    return apiError("INTERNAL_ERROR", "Unable to send password reset email. Please try again later.", 500);
+    return apiError(
+      "INTERNAL_ERROR",
+      "Unable to send password reset verification code. Please try again later.",
+      500
+    );
   }
 }

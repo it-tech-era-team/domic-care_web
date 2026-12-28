@@ -66,6 +66,8 @@ export default function AdminWalletPage() {
 
   const [feePolicy, setFeePolicy] = useState<'caregiver_bears' | 'platform_absorbs'>('caregiver_bears');
   const [minPayoutEUR, setMinPayoutEUR] = useState('50');
+  const [penaltyPercent, setPenaltyPercent] = useState('10');
+  const [lateGraceMins, setLateGraceMins] = useState('15');
   const [savingPolicy, setSavingPolicy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [showAdminGuide, setShowAdminGuide] = useState(false);
@@ -108,6 +110,8 @@ export default function AdminWalletPage() {
       if (json.policy) {
         setFeePolicy(json.policy.stripe_fee_policy || 'caregiver_bears');
         setMinPayoutEUR(String(Math.round((json.policy.minimum_payout_cents || 5000) / 100)));
+        setPenaltyPercent(String(Math.round((json.policy.penalty_bps ?? 1000) / 100)));
+        setLateGraceMins(String(json.policy.late_grace_minutes ?? 15));
       }
     } catch (err: any) {
       setError(err?.message || 'Could not load admin wallet');
@@ -129,6 +133,8 @@ export default function AdminWalletPage() {
         body: JSON.stringify({
           stripe_fee_policy: feePolicy,
           minimum_payout_cents: Math.max(100, Math.round(Number(minPayoutEUR || 50) * 100)),
+          penalty_bps: Math.min(5000, Math.max(0, Math.round(Number(penaltyPercent || 10) * 100))),
+          late_grace_minutes: Math.min(120, Math.max(0, Math.round(Number(lateGraceMins || 15)))),
         }),
       });
       if (res.ok) {
@@ -370,6 +376,28 @@ export default function AdminWalletPage() {
               value={minPayoutEUR}
               onChange={(e) => setMinPayoutEUR(e.target.value)}
               className="w-20 rounded-xl border border-slate-200 px-2.5 py-2 text-xs font-bold"
+            />
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs font-bold text-slate-500">Penalty %</span>
+            <input
+              type="number"
+              min={0}
+              max={50}
+              value={penaltyPercent}
+              onChange={(e) => setPenaltyPercent(e.target.value)}
+              className="w-16 rounded-xl border border-slate-200 px-2.5 py-2 text-xs font-bold"
+            />
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs font-bold text-slate-500">Late Grace (m)</span>
+            <input
+              type="number"
+              min={0}
+              max={120}
+              value={lateGraceMins}
+              onChange={(e) => setLateGraceMins(e.target.value)}
+              className="w-16 rounded-xl border border-slate-200 px-2.5 py-2 text-xs font-bold"
             />
           </div>
           <button

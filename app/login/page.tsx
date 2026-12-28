@@ -207,7 +207,14 @@ function LoginForm() {
                     Welcome Back
                   </h2>
                   <p className="text-xs text-slate-500 font-medium">
-                    Log in to your DomicCare portal account.
+                    For Families seeking care &amp; verified Caregivers — sign in to your DomicCare account.
+                  </p>
+                  <p className="text-[11px] text-slate-400 font-medium">
+                    Looking to provide care?{' '}
+                    <Link href="/get-started" className="font-bold text-blue-600 hover:underline">
+                      Register as a Caregiver
+                    </Link>
+                    .
                   </p>
                 </div>
 

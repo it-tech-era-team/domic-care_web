@@ -736,3 +736,114 @@ export async function sendCaregiverApplicationPendingEmail({
     html,
   });
 }
+
+/**
+ * 9. Forgot Password — 6-Digit Email OTP Verification Code
+ */
+export async function sendPasswordResetOtpEmail({
+  to,
+  fullName,
+  otp,
+  expiresMinutes = 10,
+}: {
+  to: string;
+  fullName: string;
+  otp: string;
+  expiresMinutes?: number;
+}) {
+  const contentHtml = `
+    <div class="greeting">Password Reset Verification Code</div>
+    <p style="font-size: 14px; color: #475569; margin: 0 0 16px;">
+      Hello <strong>${fullName}</strong>, we received a request to reset the password for your DomicCare account. Enter the 6-digit verification code below in the DomicCare app or web portal to continue:
+    </p>
+
+    <div style="text-align: center; margin: 24px 0;">
+      <div style="display: inline-block; background-color: #eff6ff; border: 2px dashed #2563eb; border-radius: 14px; padding: 18px 32px;">
+        <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: #1d4ed8; margin-bottom: 6px;">Your 6-Digit Reset Code</div>
+        <div style="font-family: 'Courier New', Courier, monospace; font-size: 34px; font-weight: 900; letter-spacing: 10px; color: #0f172a; padding-left: 10px;">${otp}</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Security Notice</div>
+      <ul style="margin: 0; padding-left: 18px; font-size: 13px; color: #475569;">
+        <li style="margin-bottom: 4px;">This verification code expires in <strong>${expiresMinutes} minutes</strong> and can only be used once.</li>
+        <li style="margin-bottom: 4px;">Never share this code with anyone — DomicCare staff will never ask for it.</li>
+        <li>If you did not request a password reset, you can safely ignore this email and your password will remain unchanged.</li>
+      </ul>
+    </div>
+  `;
+
+  const html = renderEmailShell({
+    badgeText: "Security Code",
+    badgeBg: "#eff6ff",
+    badgeColor: "#1d4ed8",
+    badgeBorder: "1px solid #bfdbfe",
+    contentHtml,
+  });
+
+  return sendEmail({
+    to,
+    subject: `${otp} is your DomicCare password reset code`,
+    html,
+  });
+}
+
+/**
+ * 10. Account Deletion Confirmation Email
+ */
+export async function sendAccountDeletionConfirmationEmail({
+  to,
+  fullName,
+  deletedAt = new Date().toISOString(),
+}: {
+  to: string;
+  fullName: string;
+  deletedAt?: string;
+}) {
+  const formattedDate = new Date(deletedAt).toLocaleString("en-GB", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "UTC",
+  });
+  const termsUrl = `${APP_URL.replace(/\/$/, "")}/terms`;
+  const privacyUrl = `${APP_URL.replace(/\/$/, "")}/privacy`;
+
+  const contentHtml = `
+    <div class="greeting">Your DomicCare Account Has Been Deleted</div>
+    <p style="font-size: 14px; color: #475569; margin: 0 0 16px;">
+      Hello <strong>${fullName}</strong>, this email confirms that your DomicCare account was permanently deleted on <strong>${formattedDate} UTC</strong>.
+    </p>
+
+    <div class="card">
+      <div class="card-title">What Happens to Your Data</div>
+      <p style="font-size: 13px; color: #475569; margin: 0 0 10px;">
+        Your personal profile information has been removed and anonymized in accordance with our
+        <a href="${termsUrl}" style="color: #2563eb; font-weight: 700; text-decoration: underline;">Terms and Conditions</a>
+        and
+        <a href="${privacyUrl}" style="color: #2563eb; font-weight: 700; text-decoration: underline;">Privacy Policy</a>.
+      </p>
+      <p style="font-size: 12.5px; color: #64748b; margin: 0;">
+        Where applicable, completed payment/transaction records may be retained in anonymized form strictly to comply with financial and tax regulations.
+      </p>
+    </div>
+
+    <p style="font-size: 13px; color: #475569; margin: 16px 0 0;">
+      Thank you for having been part of DomicCare. If you believe this deletion was made in error or have any questions, please reach out to <a href="mailto:support@domiccare.com" style="color: #2563eb; font-weight: 700;">support@domiccare.com</a>.
+    </p>
+  `;
+
+  const html = renderEmailShell({
+    badgeText: "Account Deleted",
+    badgeBg: "#fef2f2",
+    badgeColor: "#b91c1c",
+    badgeBorder: "1px solid #fecaca",
+    contentHtml,
+  });
+
+  return sendEmail({
+    to,
+    subject: "Confirmation: Your DomicCare Account Has Been Deleted",
+    html,
+  });
+}

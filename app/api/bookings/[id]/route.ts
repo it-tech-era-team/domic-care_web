@@ -13,7 +13,9 @@ import {
   recordBookingPaymentSucceeded,
   executeCaregiverTransferForBooking,
   notifyAdminsFinancialAlert,
+  getWalletPolicy,
 } from "@/lib/wallet-service";
+import { calculatePenaltyCents } from "@/lib/visit-tracking";
 import {
   sendClientPaymentReceiptEmail,
   sendCaregiverPaymentReceivedEmail,
@@ -32,7 +34,7 @@ export async function PATCH(
 
     const { id: bookingId } = await params;
     const body = await req.json().catch(() => ({}));
-    const { status, paymentStatus, paymentIntentId, action, reason } = body;
+    const { status, paymentStatus, paymentIntentId, action, reason, thumbsRating, rating, comment } = body;
 
     const validStatuses = [
       "pending",
@@ -217,6 +219,21 @@ export async function PATCH(
     if (isApprovingCompletion) {
       updatePayload.family_approved_at = new Date().toISOString();
       updatePayload.family_approved_by = user.id;
+      if (thumbsRating === "like" || thumbsRating === "dislike") {
+        updatePayload.family_thumbs_rating = thumbsRating;
+      }
+      if (thumbsRating === "dislike") {
+        const policy = await getWalletPolicy();
+        const grossCents = Math.round(Number(booking.total_amount || 0) * 100);
+        const penaltyCents = calculatePenaltyCents(grossCents, policy.penalty_bps);
+        updatePayload.penalty_bps = policy.penalty_bps;
+        updatePayload.penalty_amount_cents = penaltyCents;
+        updatePayload.penalty_status = "pending_review";
+        updatePayload.penalty_reason =
+          typeof comment === "string" && comment.trim()
+            ? `Family rated Dislike on completion: ${comment.trim().slice(0, 300)}`
+            : "Family rated Dislike upon visit completion.";
+      }
     }
 
     if (isReportingIssue) {
@@ -224,6 +241,18 @@ export async function PATCH(
         typeof reason === "string" && reason.trim()
           ? reason.trim()
           : "Family reported an issue with job completion.";
+      if (thumbsRating === "like" || thumbsRating === "dislike") {
+        updatePayload.family_thumbs_rating = thumbsRating;
+      } else {
+        updatePayload.family_thumbs_rating = "dislike";
+      }
+      const policy = await getWalletPolicy();
+      const grossCents = Math.round(Number(booking.total_amount || 0) * 100);
+      const penaltyCents = calculatePenaltyCents(grossCents, policy.penalty_bps);
+      updatePayload.penalty_bps = policy.penalty_bps;
+      updatePayload.penalty_amount_cents = penaltyCents;
+      updatePayload.penalty_status = "pending_review";
+      updatePayload.penalty_reason = `Family reported issue: ${updatePayload.family_dispute_reason}`;
     }
 
     // Verify PaymentIntent with Stripe before marking booking paid (strictly no mock/unverified paid states)
@@ -285,6 +314,28 @@ export async function PATCH(
     if (updateError) {
       console.error("[PATCH /api/bookings/[id]] Update Error:", updateError);
       return NextResponse.json({ error: updateError.message }, { status: 400 });
+    }
+
+    // Optionally record family's completion rating/review in one step
+    if (
+      isApprovingCompletion &&
+      isClient &&
+      typeof rating === "number" &&
+      rating >= 1 &&
+      rating <= 5
+    ) {
+      try {
+        await supabase.from("reviews").insert({
+          booking_id: booking.id,
+          user_id: booking.user_id,
+          caregiver_id: booking.caregiver_id,
+          reviewer_role: "user",
+          rating: Math.round(rating),
+          comment: typeof comment === "string" ? comment.trim().slice(0, 1000) : "",
+        });
+      } catch {
+        // Non-fatal if review already exists
+      }
     }
 
     // Trigger automatic Stripe Transfer after Family approves completion

@@ -5,6 +5,7 @@ import { useCareConnect } from '@/context/useCareConnect';
 import MediaPicker from '@/components/MediaPicker';
 import LanguageSettingsCard from '@/components/LanguageSettingsCard';
 import DeleteAccountCard from '@/components/DeleteAccountCard';
+import CareRecipientsCard from '@/components/CareRecipientsCard';
 import AddressAutocompleteInput from '@/components/AddressAutocompleteInput';
 import InternationalPhoneInput from '@/components/InternationalPhoneInput';
 import { isValidE164 } from '@/lib/validation';
@@ -417,6 +418,9 @@ export default function UserProfileEdit() {
             {isSubmitting ? 'Saving Updates...' : 'Save Profile & Security Settings'}
           </button>
         </form>
+
+        {/* Section 2.5: Care Recipient Profiles */}
+        <CareRecipientsCard />
 
         {/* Section 3: Language & Regional Preferences */}
         <LanguageSettingsCard />

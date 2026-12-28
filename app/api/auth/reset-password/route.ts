@@ -2,12 +2,17 @@ import { NextRequest } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { verifyRequestSession } from "@/lib/supabase-auth";
 import { apiSuccess, apiError } from "@/lib/api-response";
+import { hashSecret, isOtpExpired } from "@/lib/password-reset-otp";
 import bcrypt from "bcryptjs";
 
 export async function POST(req: NextRequest) {
   try {
     const user = await verifyRequestSession(req);
-    const { password, email, token, token_hash } = await req.json().catch(() => ({}));
+    const body = await req.json().catch(() => ({}));
+    const password = typeof body?.password === "string" ? body.password : "";
+    const resetToken = typeof body?.resetToken === "string" ? body.resetToken.trim() : "";
+    const token = typeof body?.token === "string" ? body.token.trim() : "";
+    const tokenHash = typeof body?.token_hash === "string" ? body.token_hash.trim() : "";
 
     if (!password || password.length < 6) {
       return apiError("VALIDATION_ERROR", "Password must be at least 6 characters long.", 400);
@@ -17,9 +22,32 @@ export async function POST(req: NextRequest) {
     const salt = await bcrypt.genSalt(10);
     const passwordHash = await bcrypt.hash(password, salt);
 
-    let targetUserId = user?.id;
+    let targetUserId: string | undefined = user?.id;
+    let verifiedOtpRowId: string | null = null;
 
-    // Check bearer token in authorization header if session cookie was not present
+    // 1. Primary path: verified 6-digit OTP resetToken (Web & Mobile)
+    if (!targetUserId && resetToken) {
+      const tokenDigest = hashSecret(resetToken);
+      const { data: otpRow } = await supabaseServer
+        .from("password_reset_otps")
+        .select("id, user_id, expires_at, verified_at, used_at")
+        .eq("reset_token_hash", tokenDigest)
+        .is("used_at", null)
+        .maybeSingle();
+
+      if (!otpRow || !otpRow.verified_at || isOtpExpired(otpRow.expires_at)) {
+        return apiError(
+          "RESET_TOKEN_EXPIRED",
+          "Your reset session has expired or was already used. Please request a new code.",
+          401
+        );
+      }
+
+      targetUserId = otpRow.user_id;
+      verifiedOtpRowId = otpRow.id;
+    }
+
+    // 2. Bearer token in authorization header (authenticated mobile/API user)
     if (!targetUserId) {
       const authHeader = req.headers.get("authorization");
       if (authHeader && authHeader.startsWith("Bearer ")) {
@@ -33,11 +61,11 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Check recovery token_hash if provided
-    if (!targetUserId && (token_hash || token)) {
+    // 3. Backward-compatible Supabase recovery token_hash
+    if (!targetUserId && (tokenHash || token)) {
       try {
         const { data: verifyData } = await supabaseServer.auth.verifyOtp({
-          token_hash: token_hash || token,
+          token_hash: tokenHash || token,
           type: "recovery",
         });
         if (verifyData?.user?.id) {
@@ -48,46 +76,39 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    if (targetUserId) {
-      // Authenticated reset (e.g. from recovery session or verified token)
-      try {
-        await supabaseServer.auth.admin.updateUserById(targetUserId, { password, email_confirm: true });
-      } catch (e) {
-        console.warn("[reset-password] admin.updateUserById warning:", e);
-      }
-      await supabaseServer.from("profiles").update({ password_hash: passwordHash }).eq("id", targetUserId);
-      return apiSuccess({ message: "Password updated successfully." });
+    if (!targetUserId) {
+      return apiError(
+        "UNAUTHORIZED",
+        "Valid verification code or active session is required to reset your password.",
+        401
+      );
     }
 
-    if (email) {
-      const cleanEmail = email.trim().toLowerCase();
-      const { data: profile } = await supabaseServer
-        .from("profiles")
-        .select("id")
-        .eq("email", cleanEmail)
-        .maybeSingle();
-
-      let userId = profile?.id;
-      if (!userId) {
-        // Fallback: check auth.users if profiles row was somehow missing
-        const { data: authList } = await supabaseServer.auth.admin.listUsers();
-        const found = authList?.users?.find(u => u.email?.toLowerCase() === cleanEmail);
-        if (found) userId = found.id;
-      }
-
-      if (userId) {
-        try {
-          await supabaseServer.auth.admin.updateUserById(userId, { password, email_confirm: true });
-        } catch (e) {
-          console.warn("[reset-password] admin.updateUserById warning:", e);
-        }
-        await supabaseServer.from("profiles").update({ password_hash: passwordHash }).eq("id", userId);
-        return apiSuccess({ message: "Password updated successfully." });
-      }
+    const { error: authUpdateErr } = await supabaseServer.auth.admin.updateUserById(
+      targetUserId,
+      { password, email_confirm: true }
+    );
+    if (authUpdateErr) {
+      console.error("[reset-password] admin.updateUserById error:", authUpdateErr);
+      return apiError("RESET_FAILED", authUpdateErr.message || "Could not update password.", 400);
     }
 
-    return apiError("UNAUTHORIZED", "Valid reset session or account reference required.", 401);
+    await supabaseServer
+      .from("profiles")
+      .update({ password_hash: passwordHash, updated_at: new Date().toISOString() })
+      .eq("id", targetUserId);
+
+    // Mark OTP row used so it cannot be replayed
+    if (verifiedOtpRowId) {
+      await supabaseServer
+        .from("password_reset_otps")
+        .update({ used_at: new Date().toISOString() })
+        .eq("id", verifiedOtpRowId);
+    }
+
+    return apiSuccess({ message: "Password updated successfully. You can now sign in." });
   } catch (err: any) {
-    return apiError("INTERNAL_ERROR", "Password reset failed.", 500, err);
+    console.error("[POST /api/auth/reset-password] Error:", err);
+    return apiError("INTERNAL_ERROR", "Password reset failed.", 500);
   }
 }

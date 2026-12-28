@@ -12,11 +12,19 @@ import {
   transferPayoutToCaregiver,
 } from "@/lib/stripe";
 
+import {
+  DEFAULT_LATE_GRACE_MINUTES,
+  DEFAULT_PENALTY_BPS,
+  calculateNetAfterPenaltyCents,
+} from "@/lib/visit-tracking";
+
 export interface WalletPolicy {
   platform_fee_bps: number;
   stripe_fee_policy: StripeFeePolicy;
   minimum_payout_cents: number;
   payout_schedule: "daily" | "manual";
+  penalty_bps: number;
+  late_grace_minutes: number;
   currency: "eur";
 }
 
@@ -181,6 +189,14 @@ export async function getWalletPolicy(): Promise<WalletPolicy> {
         ? v.minimum_payout_cents
         : DEFAULT_MINIMUM_PAYOUT_CENTS,
     payout_schedule: v.payout_schedule === "manual" ? "manual" : "daily",
+    penalty_bps:
+      typeof v.penalty_bps === "number" && v.penalty_bps >= 0 && v.penalty_bps <= 5000
+        ? Math.round(v.penalty_bps)
+        : DEFAULT_PENALTY_BPS,
+    late_grace_minutes:
+      typeof v.late_grace_minutes === "number" && v.late_grace_minutes >= 0 && v.late_grace_minutes <= 120
+        ? Math.round(v.late_grace_minutes)
+        : DEFAULT_LATE_GRACE_MINUTES,
     currency: "eur",
   };
 }
@@ -584,7 +600,7 @@ export async function executeCaregiverTransferForBooking(bookingId: string) {
 
   const { data: booking, error: bErr } = await supabase
     .from("bookings")
-    .select("id, caregiver_id, payment_intent_id, payment_status, transfer_id, total_amount, caregiver_payout")
+    .select("id, caregiver_id, payment_intent_id, payment_status, transfer_id, total_amount, caregiver_payout, penalty_status, penalty_amount_cents")
     .eq("id", bookingId)
     .single();
 
@@ -639,8 +655,13 @@ export async function executeCaregiverTransferForBooking(bookingId: string) {
     .eq("booking_id", bookingId)
     .maybeSingle();
 
-  const netAmountCents =
+  const baseNetAmountCents =
     earning?.net_amount_cents ?? Math.round(Number(booking.caregiver_payout || 0) * 100);
+  const appliedPenaltyCents =
+    booking.penalty_status === "applied"
+      ? Math.max(0, Number(booking.penalty_amount_cents || earning?.penalty_amount_cents || 0))
+      : 0;
+  const netAmountCents = calculateNetAfterPenaltyCents(baseNetAmountCents, appliedPenaltyCents);
 
   if (!connectAccount?.stripe_account_id || !connectAccount.payouts_enabled) {
     if (earning) {

@@ -8,6 +8,8 @@ import StripePaymentModal from '@/components/StripePaymentModal';
 import { formatCurrency } from '@/lib/currency';
 import { formatBookingDateRange, formatBookingTimeRange } from '@/lib/booking-date';
 import StructuredAddressView from '@/components/StructuredAddressView';
+import CareRecipientSummaryCard from '@/components/CareRecipientSummaryCard';
+import VisitTrackingPanel from '@/components/VisitTrackingPanel';
 import {
   Calendar, Clock, Star, AlertTriangle, CheckCircle2, MapPin,
   XCircle, ChevronRight, MessageSquare, CalendarDays, X, Check, CreditCard, ShieldCheck, Loader2
@@ -163,11 +165,19 @@ export default function UserBookings() {
                     {b.location && (
                       <StructuredAddressView address={b.location} variant="compact" />
                     )}
+                    {b.careRecipient && (
+                      <CareRecipientSummaryCard recipient={b.careRecipient} />
+                    )}
                     {b.notes && (
                       <p className="text-xs text-slate-600 italic font-normal bg-slate-50 p-2.5 rounded-xl border border-slate-200/80 max-w-xl">
                         &ldquo;{b.notes}&rdquo;
                       </p>
                     )}
+                    <VisitTrackingPanel
+                      booking={b}
+                      role="user"
+                      onUpdated={() => refreshData()}
+                    />
                     {b.status === 'completed' && b.caregiverComment && (
                       <div className="bg-emerald-50/70 border border-emerald-200/80 p-2.5 rounded-xl max-w-lg mt-2 space-y-0.5">
                         <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wide flex items-center gap-1">

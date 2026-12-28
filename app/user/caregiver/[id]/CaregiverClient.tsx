@@ -56,6 +56,37 @@ export default function CaregiverClient({ id }: ClientProps) {
   const [floor, setFloor] = useState("");
   const [apartment, setApartment] = useState("");
 
+  // Care Recipient Profile selection / inline creation
+  const [savedRecipients, setSavedRecipients] = useState<any[]>([]);
+  const [selectedRecipientId, setSelectedRecipientId] = useState<string>("");
+  const [showInlineRecipient, setShowInlineRecipient] = useState(false);
+  const [saveInlineRecipient, setSaveInlineRecipient] = useState(true);
+  const [recipientForm, setRecipientForm] = useState({
+    fullName: '',
+    relationship: 'Mother',
+    age: '',
+    mobilityLevel: 'independent',
+    allergies: '',
+    medicalNotes: '',
+    emergencyContactName: '',
+    emergencyContactPhone: '',
+    carePlan: '',
+  });
+
+  useEffect(() => {
+    fetch('/api/care-recipients', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        const list = json?.recipients || [];
+        setSavedRecipients(list);
+        if (list.length > 0) {
+          const def = list.find((r: any) => r.isDefault) || list[0];
+          setSelectedRecipientId(def.id);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   const todayLocal = useMemo(() => {
     const now = new Date();
     return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().split('T')[0];
@@ -153,6 +184,26 @@ export default function CaregiverClient({ id }: ClientProps) {
       apartment,
     });
 
+    let careRecipientPayload: { careRecipientId?: string; careRecipient?: any; saveCareRecipient?: boolean } | undefined;
+    if (showInlineRecipient && recipientForm.fullName.trim().length >= 2) {
+      careRecipientPayload = {
+        careRecipient: {
+          fullName: recipientForm.fullName.trim(),
+          relationship: recipientForm.relationship.trim() || 'Family Member',
+          age: recipientForm.age.trim() ? Number(recipientForm.age) : null,
+          mobilityLevel: recipientForm.mobilityLevel,
+          allergies: recipientForm.allergies.trim(),
+          medicalNotes: recipientForm.medicalNotes.trim(),
+          emergencyContactName: recipientForm.emergencyContactName.trim(),
+          emergencyContactPhone: recipientForm.emergencyContactPhone.trim(),
+          carePlan: recipientForm.carePlan.trim(),
+        },
+        saveCareRecipient: saveInlineRecipient,
+      };
+    } else if (selectedRecipientId) {
+      careRecipientPayload = { careRecipientId: selectedRecipientId };
+    }
+
     setIsBookingSubmitting(true);
     const ok = await requestBooking(
       caregiver.id,
@@ -161,7 +212,8 @@ export default function CaregiverClient({ id }: ClientProps) {
       `${fromTime} - ${toTime}`,
       formattedLocation,
       bookingNotes,
-      endDate
+      endDate,
+      careRecipientPayload
     );
 
     setIsBookingSubmitting(false);
@@ -620,6 +672,133 @@ export default function CaregiverClient({ id }: ClientProps) {
                     />
                   </div>
                 </div>
+              </div>
+
+              {/* Who Needs Care? (Care Recipient Selector / Inline Form) */}
+              <div className="space-y-2 rounded-2xl border border-blue-100 bg-blue-50/40 p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider">
+                    Who Needs Care?
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowInlineRecipient((v) => !v);
+                      if (!showInlineRecipient) setSelectedRecipientId('');
+                    }}
+                    className="text-[11px] font-extrabold text-blue-600 hover:underline cursor-pointer"
+                  >
+                    {showInlineRecipient ? 'Choose Saved Profile' : '+ Add New Recipient'}
+                  </button>
+                </div>
+
+                {!showInlineRecipient ? (
+                  savedRecipients.length > 0 ? (
+                    <select
+                      value={selectedRecipientId}
+                      onChange={(e) => setSelectedRecipientId(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:outline-none"
+                    >
+                      <option value="">No recipient profile attached (optional)</option>
+                      {savedRecipients.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.fullName} ({r.relationship}
+                          {r.age !== null && r.age !== undefined ? `, ${r.age} yrs` : ''} • {r.mobilityLevel})
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <p className="text-[11px] text-slate-500">
+                      No saved care recipient yet. Click <strong>+ Add New Recipient</strong> to include age, mobility, allergies &amp; care plan.
+                    </p>
+                  )
+                ) : (
+                  <div className="space-y-2.5 pt-1 text-xs">
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        placeholder="Recipient Full Name *"
+                        value={recipientForm.fullName}
+                        onChange={(e) => setRecipientForm({ ...recipientForm, fullName: e.target.value })}
+                        className="rounded-xl border border-slate-300 bg-white px-3 py-2 font-semibold text-slate-900 focus:border-blue-500 focus:outline-none"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Relationship (e.g. Mother)"
+                        value={recipientForm.relationship}
+                        onChange={(e) => setRecipientForm({ ...recipientForm, relationship: e.target.value })}
+                        className="rounded-xl border border-slate-300 bg-white px-3 py-2 font-semibold text-slate-900 focus:border-blue-500 focus:outline-none"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="number"
+                        min={0}
+                        max={130}
+                        placeholder="Age (yrs)"
+                        value={recipientForm.age}
+                        onChange={(e) => setRecipientForm({ ...recipientForm, age: e.target.value })}
+                        className="rounded-xl border border-slate-300 bg-white px-3 py-2 font-semibold text-slate-900 focus:border-blue-500 focus:outline-none"
+                      />
+                      <select
+                        value={recipientForm.mobilityLevel}
+                        onChange={(e) => setRecipientForm({ ...recipientForm, mobilityLevel: e.target.value })}
+                        className="rounded-xl border border-slate-300 bg-white px-3 py-2 font-semibold text-slate-900 focus:border-blue-500 focus:outline-none"
+                      >
+                        <option value="independent">Independent</option>
+                        <option value="assisted">Assisted Walking</option>
+                        <option value="wheelchair">Wheelchair</option>
+                        <option value="bedridden">Bedridden</option>
+                      </select>
+                    </div>
+                    <input
+                      type="text"
+                      placeholder="Allergies (e.g. Penicillin, Peanuts)"
+                      value={recipientForm.allergies}
+                      onChange={(e) => setRecipientForm({ ...recipientForm, allergies: e.target.value })}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-semibold text-slate-900 focus:border-blue-500 focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Medical notes / conditions"
+                      value={recipientForm.medicalNotes}
+                      onChange={(e) => setRecipientForm({ ...recipientForm, medicalNotes: e.target.value })}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-semibold text-slate-900 focus:border-blue-500 focus:outline-none"
+                    />
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        placeholder="Emergency contact name"
+                        value={recipientForm.emergencyContactName}
+                        onChange={(e) => setRecipientForm({ ...recipientForm, emergencyContactName: e.target.value })}
+                        className="rounded-xl border border-slate-300 bg-white px-3 py-2 font-semibold text-slate-900 focus:border-blue-500 focus:outline-none"
+                      />
+                      <input
+                        type="tel"
+                        placeholder="Emergency phone"
+                        value={recipientForm.emergencyContactPhone}
+                        onChange={(e) => setRecipientForm({ ...recipientForm, emergencyContactPhone: e.target.value })}
+                        className="rounded-xl border border-slate-300 bg-white px-3 py-2 font-semibold text-slate-900 focus:border-blue-500 focus:outline-none"
+                      />
+                    </div>
+                    <input
+                      type="text"
+                      placeholder="Care plan / daily instructions"
+                      value={recipientForm.carePlan}
+                      onChange={(e) => setRecipientForm({ ...recipientForm, carePlan: e.target.value })}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-semibold text-slate-900 focus:border-blue-500 focus:outline-none"
+                    />
+                    <label className="flex items-center gap-2 text-[11px] font-semibold text-slate-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={saveInlineRecipient}
+                        onChange={(e) => setSaveInlineRecipient(e.target.checked)}
+                        className="h-3.5 w-3.5 accent-blue-600 rounded"
+                      />
+                      <span>Save this recipient to my profile for future bookings</span>
+                    </label>
+                  </div>
+                )}
               </div>
 
               {/* Notes */}

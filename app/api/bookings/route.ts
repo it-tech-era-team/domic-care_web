@@ -7,6 +7,11 @@ import {
   sendBookingRequestReceivedToCaregiverEmail,
   sendBookingRequestConfirmationToFamilyEmail,
 } from "@/lib/email";
+import {
+  buildCareRecipientSnapshot,
+  formatCareRecipientRow,
+  validateAndSanitizeCareRecipient,
+} from "@/lib/care-recipient";
 
 export async function GET(req: NextRequest) {
   try {
@@ -32,6 +37,19 @@ export async function GET(req: NextRequest) {
         payment_status,
         payment_intent_id,
         transfer_id,
+        care_recipient_id,
+        care_recipient_snapshot,
+        visit_status,
+        en_route_at,
+        checked_in_at,
+        checked_out_at,
+        visit_notes,
+        late_minutes,
+        family_thumbs_rating,
+        penalty_bps,
+        penalty_amount_cents,
+        penalty_reason,
+        penalty_status,
         created_at,
         profiles!bookings_user_id_fkey (
           full_name,
@@ -95,6 +113,19 @@ export async function GET(req: NextRequest) {
         paymentStatus: b.payment_status || "unpaid",
         paymentIntentId: b.payment_intent_id || null,
         transferId: b.transfer_id || null,
+        careRecipientId: b.care_recipient_id || null,
+        careRecipient: b.care_recipient_snapshot || null,
+        visitStatus: b.visit_status || "scheduled",
+        enRouteAt: b.en_route_at || null,
+        checkedInAt: b.checked_in_at || null,
+        checkedOutAt: b.checked_out_at || null,
+        visitNotes: b.visit_notes || "",
+        lateMinutes: Number(b.late_minutes || 0),
+        familyThumbsRating: b.family_thumbs_rating || null,
+        penaltyBps: Number(b.penalty_bps || 0),
+        penaltyAmountCents: Number(b.penalty_amount_cents || 0),
+        penaltyReason: b.penalty_reason || "",
+        penaltyStatus: b.penalty_status || "none",
         createdAt: b.created_at,
         rating: userReview?.rating ?? null,
         comment: userReview?.comment ?? null,
@@ -122,7 +153,17 @@ export async function POST(req: NextRequest) {
     if (errorResponse) return errorResponse;
 
     const body = await req.json().catch(() => ({}));
-    const { caregiverId, serviceName, startDate, endDate, location, notes, totalAmount, platformFee, caregiverPayout } = body;
+    const {
+      caregiverId,
+      serviceName,
+      startDate,
+      endDate,
+      location,
+      notes,
+      careRecipientId,
+      careRecipient,
+      saveCareRecipient,
+    } = body;
 
     if (!caregiverId || !serviceName || !startDate || !endDate || !location) {
       return apiError("VALIDATION_ERROR", "Please fill in all required appointment fields (caregiver, service, date, time, address).", 400);
@@ -170,6 +211,56 @@ export async function POST(req: NextRequest) {
     const finalPlatformFee = pricing.platformFee;
     const finalCaregiverPayout = pricing.caregiverPayout;
 
+    // 2b. Resolve optional Care Recipient profile / immutable snapshot
+    let resolvedRecipientId: string | null = null;
+    let resolvedRecipientSnapshot: any = null;
+
+    if (typeof careRecipientId === "string" && careRecipientId.trim().length > 0) {
+      const { data: recRow } = await supabase
+        .from("care_recipients")
+        .select("*")
+        .eq("id", careRecipientId.trim())
+        .eq("user_id", user.id)
+        .maybeSingle();
+      if (recRow) {
+        const formatted = formatCareRecipientRow(recRow);
+        resolvedRecipientId = formatted.id;
+        resolvedRecipientSnapshot = buildCareRecipientSnapshot(formatted);
+      }
+    } else if (careRecipient && typeof careRecipient === "object") {
+      const checked = validateAndSanitizeCareRecipient(careRecipient);
+      if (!checked.valid || !checked.data) {
+        return apiError("VALIDATION_ERROR", checked.error || "Invalid care recipient details.", 400);
+      }
+      const recData = checked.data;
+      if (saveCareRecipient) {
+        const { data: savedRec } = await supabase
+          .from("care_recipients")
+          .insert({
+            user_id: user.id,
+            full_name: recData.fullName,
+            relationship: recData.relationship,
+            age: recData.age,
+            mobility_level: recData.mobilityLevel,
+            medical_notes: recData.medicalNotes,
+            allergies: recData.allergies,
+            emergency_contact_name: recData.emergencyContactName,
+            emergency_contact_phone: recData.emergencyContactPhone,
+            care_plan: recData.carePlan,
+            is_default: recData.isDefault,
+          })
+          .select()
+          .single();
+        if (savedRec) {
+          resolvedRecipientId = savedRec.id;
+        }
+      }
+      resolvedRecipientSnapshot = buildCareRecipientSnapshot({
+        id: resolvedRecipientId ?? undefined,
+        ...recData,
+      });
+    }
+
     // 3. Insert booking
     const { data: booking, error: insertError } = await supabase
       .from("bookings")
@@ -186,6 +277,8 @@ export async function POST(req: NextRequest) {
         caregiver_payout: finalCaregiverPayout,
         payment_status: "unpaid",
         notes: notes || "",
+        care_recipient_id: resolvedRecipientId,
+        care_recipient_snapshot: resolvedRecipientSnapshot,
       })
       .select()
       .single();

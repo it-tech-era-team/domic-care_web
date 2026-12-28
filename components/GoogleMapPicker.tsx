@@ -15,8 +15,8 @@ interface GoogleMapPickerProps {
   defaultZoom?: number;
 }
 
-const FALLBACK_LAT = 33.6844;
-const FALLBACK_LNG = 73.0479;
+const FALLBACK_LAT = 42.6977; // Sofia, Bulgaria (no hardcoded Pakistan location)
+const FALLBACK_LNG = 23.3219;
 
 export default function GoogleMapPicker({
   address,
@@ -116,6 +116,32 @@ export default function GoogleMapPicker({
 
       mapInstanceRef.current = map;
       markerInstanceRef.current = marker;
+
+      // Auto-center on user's real live browser location when no saved coordinates exist
+      const hasSavedCoords =
+        typeof savedLatitude === 'number' &&
+        !isNaN(savedLatitude) &&
+        savedLatitude !== 0 &&
+        typeof savedLongitude === 'number' &&
+        !isNaN(savedLongitude) &&
+        savedLongitude !== 0;
+
+      if (!hasSavedCoords && typeof navigator !== 'undefined' && navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(
+          (position) => {
+            const lat = position.coords.latitude;
+            const lng = position.coords.longitude;
+            marker.setPosition({ lat, lng });
+            map.setCenter({ lat, lng });
+            map.setZoom(13);
+            onLocationChange({ latitude: lat, longitude: lng });
+          },
+          () => {
+            // Keep default fallback center cleanly if user declines permission
+          },
+          { enableHighAccuracy: false, timeout: 8000 }
+        );
+      }
     }
   }, [isMapLoaded, savedLatitude, savedLongitude, defaultZoom, onLocationChange, reverseGeocode]);
 

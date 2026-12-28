@@ -2,12 +2,14 @@ import { NextRequest } from "next/server";
 import bcrypt from "bcryptjs";
 import { createClient } from "@supabase/supabase-js";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
-import { verifyRequestSession } from "@/lib/supabase-auth";
+import { verifyRequestSession, clearAuthCookies } from "@/lib/supabase-auth";
 import { apiSuccess, apiError } from "@/lib/api-response";
 import {
   buildAnonymizedProfileUpdate,
   validateAccountDeletionPreconditions,
 } from "@/lib/auth-security";
+import { sanitizeDeletionReasons } from "@/lib/password-reset-otp";
+import { sendAccountDeletionConfirmationEmail } from "@/lib/email";
 
 export async function POST(req: NextRequest) {
   try {
@@ -19,6 +21,7 @@ export async function POST(req: NextRequest) {
     const body = await req.json().catch(() => ({}));
     const password = typeof body?.password === "string" ? body.password : "";
     const confirmation = typeof body?.confirmation === "string" ? body.confirmation : "";
+    const { reasons, otherReason } = sanitizeDeletionReasons(body?.reasons, body?.otherReason);
 
     const supabaseServer = createServerSupabaseClient();
 
@@ -26,7 +29,7 @@ export async function POST(req: NextRequest) {
     const [{ data: profile }, { data: activeBookings }, { data: anyBookings }] = await Promise.all([
       supabaseServer
         .from("profiles")
-        .select("id, email, role, password_hash, is_deleted")
+        .select("id, full_name, email, role, password_hash, is_deleted")
         .eq("id", user.id)
         .maybeSingle(),
       supabaseServer
@@ -88,6 +91,12 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    // Capture real email & name BEFORE anonymization so confirmation email can be dispatched
+    const realEmail = (profile.email || user.email || "").trim();
+    const realFullName = (profile.full_name || user.fullName || "DomicCare User").trim();
+    const realRole = profile.role || user.role || "user";
+    const deletedAt = new Date().toISOString();
+
     // 3. Soft-delete & anonymize profile (preserves ledger/booking audit integrity)
     const anonymized = buildAnonymizedProfileUpdate(user.id);
     const { error: updateErr } = await supabaseServer
@@ -100,8 +109,23 @@ export async function POST(req: NextRequest) {
       return apiError("DELETE_FAILED", "Could not delete account right now. Please try again.", 500);
     }
 
-    // 4. Hide caregiver listing from marketplace if caregiver
-    if (profile.role === "caregiver") {
+    // 4. Record non-PII deletion feedback (reasons / comment) if provided
+    if (reasons.length > 0 || otherReason.length > 0) {
+      try {
+        await supabaseServer.from("account_deletion_feedback").insert({
+          user_id: user.id,
+          role: realRole,
+          reasons,
+          other_reason: otherReason,
+          deleted_at: deletedAt,
+        });
+      } catch (feedbackErr) {
+        console.warn("[POST /api/account/delete] Feedback log warning:", feedbackErr);
+      }
+    }
+
+    // 5. Hide caregiver listing from marketplace if caregiver
+    if (realRole === "caregiver") {
       await supabaseServer
         .from("caregiver_profiles")
         .update({
@@ -109,16 +133,12 @@ export async function POST(req: NextRequest) {
           address: "",
           city: "",
           bio: "",
-          updated_at: new Date().toISOString(),
+          updated_at: deletedAt,
         })
         .eq("id", user.id);
     }
 
-    // 5. Permanently revoke Supabase Auth access:
-    //    - If the user has NO historical bookings, hard-delete the auth user cleanly so Google OAuth identities
-    //      are completely removed (prevents "User is banned" on future Google Sign-In / Re-Signup).
-    //    - If historical bookings exist, preserve the anonymized profile tombstone for ledger integrity and ban
-    //      the auth tombstone (mobile Google auth handles self-deleted tombstones cleanly).
+    // 6. Permanently revoke Supabase Auth access
     const hasHistoricalBookings = Boolean(anyBookings && anyBookings.length > 0);
     try {
       if (!hasHistoricalBookings) {
@@ -140,20 +160,28 @@ export async function POST(req: NextRequest) {
       console.warn("[POST /api/account/delete] Supabase auth revoke warning:", authErr);
     }
 
-    // 6. Clear auth cookies on response
+    // 7. Send Account Deletion Confirmation Email to user's original email address
+    let emailSent = false;
+    if (realEmail && !realEmail.endsWith(".invalid")) {
+      try {
+        const emailResult = await sendAccountDeletionConfirmationEmail({
+          to: realEmail,
+          fullName: realFullName,
+          deletedAt,
+        });
+        emailSent = Boolean((emailResult as any)?.success !== false);
+      } catch (emailErr) {
+        console.warn("[POST /api/account/delete] Confirmation email warning:", emailErr);
+      }
+    }
+
+    // 8. Clear all web auth cookies cleanly (host-only + shared domain)
     const response = apiSuccess({
       deleted: true,
+      emailSent,
       message: "Your account has been permanently deleted.",
     });
-
-    const cookieNames = ["sb-access-token", "sb-refresh-token", "domiccare_token"];
-    for (const name of cookieNames) {
-      response.cookies.set(name, "", {
-        httpOnly: true,
-        path: "/",
-        maxAge: 0,
-      });
-    }
+    clearAuthCookies(response, req);
 
     return response;
   } catch (err: any) {

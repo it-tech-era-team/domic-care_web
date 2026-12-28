@@ -29,6 +29,16 @@ export async function PATCH(req: NextRequest) {
         body.payout_schedule === "manual" || body.payout_schedule === "daily"
           ? body.payout_schedule
           : current.payout_schedule,
+      penalty_bps:
+        typeof body.penalty_bps === "number" && body.penalty_bps >= 0 && body.penalty_bps <= 5000
+          ? Math.round(body.penalty_bps)
+          : current.penalty_bps,
+      late_grace_minutes:
+        typeof body.late_grace_minutes === "number" &&
+        body.late_grace_minutes >= 0 &&
+        body.late_grace_minutes <= 120
+          ? Math.round(body.late_grace_minutes)
+          : current.late_grace_minutes,
       currency: "eur",
     };
 

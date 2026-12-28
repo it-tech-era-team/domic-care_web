@@ -75,6 +75,30 @@ export interface Booking {
   clientComment?: string | null;
   caregiverRating?: number | null;
   caregiverComment?: string | null;
+  careRecipientId?: string | null;
+  careRecipient?: {
+    id?: string | null;
+    fullName: string;
+    relationship: string;
+    age: number | null;
+    mobilityLevel: 'independent' | 'assisted' | 'wheelchair' | 'bedridden';
+    medicalNotes: string;
+    allergies: string;
+    emergencyContactName: string;
+    emergencyContactPhone: string;
+    carePlan: string;
+  } | null;
+  visitStatus?: 'scheduled' | 'en_route' | 'checked_in' | 'checked_out';
+  enRouteAt?: string | null;
+  checkedInAt?: string | null;
+  checkedOutAt?: string | null;
+  visitNotes?: string;
+  lateMinutes?: number;
+  familyThumbsRating?: 'like' | 'dislike' | null;
+  penaltyBps?: number;
+  penaltyAmountCents?: number;
+  penaltyReason?: string;
+  penaltyStatus?: 'none' | 'pending_review' | 'applied' | 'waived';
 }
 
 export interface Message {
@@ -155,7 +179,16 @@ interface CareConnectContextType {
   login: (email: string, password: string) => Promise<UserProfile | null>;
   logout: () => Promise<void>;
   signupUser: (fullName: string, email: string, phone: string, password: string, role: Role) => Promise<boolean>;
-  requestBooking: (caregiverId: string, serviceName: string, date: string, timeSlot: string, location: string, notes: string, endDateOverride?: string) => Promise<boolean>;
+  requestBooking: (
+    caregiverId: string,
+    serviceName: string,
+    date: string,
+    timeSlot: string,
+    location: string,
+    notes: string,
+    endDateOverride?: string,
+    careRecipientPayload?: { careRecipientId?: string; careRecipient?: any; saveCareRecipient?: boolean }
+  ) => Promise<boolean>;
   updateBookingStatus: (bookingId: string, status: Booking['status']) => Promise<boolean>;
   approveJobCompletion: (bookingId: string) => Promise<boolean>;
   reportJobIssue: (bookingId: string, reason: string) => Promise<boolean>;
@@ -744,7 +777,16 @@ export const CareConnectProvider: React.FC<{ children: React.ReactNode }> = ({ c
   };
 
   // Booking Operations
-  const requestBooking = async (caregiverId: string, serviceName: string, date: string, timeSlot: string, location: string, notes: string, endDateOverride?: string): Promise<boolean> => {
+  const requestBooking = async (
+    caregiverId: string,
+    serviceName: string,
+    date: string,
+    timeSlot: string,
+    location: string,
+    notes: string,
+    endDateOverride?: string,
+    careRecipientPayload?: { careRecipientId?: string; careRecipient?: any; saveCareRecipient?: boolean }
+  ): Promise<boolean> => {
     try {
       const times = timeSlot.split('-');
       const startTimeStr = times[0]?.trim() || '09:00';
@@ -760,6 +802,7 @@ export const CareConnectProvider: React.FC<{ children: React.ReactNode }> = ({ c
           endDate: new Date(`${endDateOverride || date}T${endTimeStr}:00`).toISOString(),
           location,
           notes,
+          ...(careRecipientPayload || {}),
         }),
       });
 

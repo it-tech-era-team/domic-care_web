@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
+import { LocateFixed } from 'lucide-react';
 import { CaregiverProfile } from '@/context/useCareConnect';
 import { getGoogleMapsBrowserKey, loadGoogleMapsScript } from '@/lib/google-maps-client';
 import { parseStructuredAddress } from '@/lib/address';
@@ -12,6 +13,8 @@ interface GoogleMapProps {
   searchDistance: number; // in km
 }
 
+const DEFAULT_FALLBACK_CENTER = { lat: 42.6977, lng: 23.3219 }; // Sofia, Bulgaria
+
 export default function GoogleMap({
   caregivers,
   selectedCaregiverId,
@@ -21,9 +24,35 @@ export default function GoogleMap({
   const mapRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<any>(null);
   const markersRef = useRef<any[]>([]);
+  const userMarkerRef = useRef<any>(null);
   const infoWindowRef = useRef<any>(null);
   const [mapLoaded, setMapLoaded] = useState(false);
   const [apiError, setApiError] = useState<string | null>(null);
+  const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
+  const [isLocating, setIsLocating] = useState(false);
+
+  const detectCurrentLocation = useCallback((recenter = false) => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) return;
+    setIsLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const coords = {
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+        };
+        setUserLocation(coords);
+        setIsLocating(false);
+        if (recenter && mapInstanceRef.current) {
+          mapInstanceRef.current.panTo(coords);
+          mapInstanceRef.current.setZoom(13);
+        }
+      },
+      () => {
+        setIsLocating(false);
+      },
+      { enableHighAccuracy: false, timeout: 8000 }
+    );
+  }, []);
 
   useEffect(() => {
     const key = getGoogleMapsBrowserKey();
@@ -35,7 +64,9 @@ export default function GoogleMap({
     loadGoogleMapsScript()
       .then(() => setMapLoaded(true))
       .catch((err) => setApiError(err?.message || 'Failed to load Google Maps.'));
-  }, []);
+
+    detectCurrentLocation(false);
+  }, [detectCurrentLocation]);
 
   useEffect(() => {
     if (!mapLoaded || !mapRef.current || !(window as any).google?.maps) return;
@@ -43,8 +74,8 @@ export default function GoogleMap({
 
     if (!mapInstanceRef.current) {
       mapInstanceRef.current = new gmaps.Map(mapRef.current, {
-        center: { lat: 20.0, lng: 0.0 },
-        zoom: 2,
+        center: userLocation || DEFAULT_FALLBACK_CENTER,
+        zoom: userLocation ? 12 : 6,
         mapTypeControl: false,
         streetViewControl: false,
         fullscreenControl: true,
@@ -54,9 +85,31 @@ export default function GoogleMap({
 
     const map = mapInstanceRef.current;
 
-    // Clear previous markers
+    // Clear previous caregiver markers
     markersRef.current.forEach((m) => m.setMap(null));
     markersRef.current = [];
+
+    // Render / update distinct blue User Current Location marker
+    if (userMarkerRef.current) {
+      userMarkerRef.current.setMap(null);
+      userMarkerRef.current = null;
+    }
+    if (userLocation) {
+      userMarkerRef.current = new gmaps.Marker({
+        position: userLocation,
+        map,
+        title: 'Your Current Location',
+        icon: {
+          path: gmaps.SymbolPath.CIRCLE,
+          scale: 9,
+          fillColor: '#0284c7',
+          fillOpacity: 1,
+          strokeColor: '#bae6fd',
+          strokeWeight: 5,
+        },
+        zIndex: 200,
+      });
+    }
 
     const validCaregivers = caregivers.filter(
       (cg) =>
@@ -68,17 +121,14 @@ export default function GoogleMap({
     );
 
     if (validCaregivers.length === 0) {
-      map.setCenter({ lat: 20.0, lng: 0.0 });
-      map.setZoom(2);
+      map.setCenter(userLocation || DEFAULT_FALLBACK_CENTER);
+      map.setZoom(userLocation ? 12 : 6);
       return;
     }
-
-    const bounds = new gmaps.LatLngBounds();
 
     validCaregivers.forEach((cg) => {
       const pos = { lat: Number(cg.latitude), lng: Number(cg.longitude) };
       const isSelected = selectedCaregiverId === cg.id;
-      bounds.extend(pos);
 
       const marker = new gmaps.Marker({
         position: pos,
@@ -154,17 +204,15 @@ export default function GoogleMap({
     });
 
     if (!selectedCaregiverId) {
-      if (validCaregivers.length === 1) {
-        map.setCenter({
-          lat: Number(validCaregivers[0].latitude),
-          lng: Number(validCaregivers[0].longitude),
-        });
+      if (userLocation) {
+        map.setCenter(userLocation);
         map.setZoom(12);
       } else {
-        map.fitBounds(bounds, 48);
+        map.setCenter(DEFAULT_FALLBACK_CENTER);
+        map.setZoom(6);
       }
     }
-  }, [mapLoaded, caregivers, selectedCaregiverId, searchDistance, onSelectCaregiver]);
+  }, [mapLoaded, caregivers, selectedCaregiverId, searchDistance, onSelectCaregiver, userLocation]);
 
   if (apiError) {
     return (
@@ -182,6 +230,16 @@ export default function GoogleMap({
           Loading Google Maps...
         </div>
       )}
+      <button
+        type="button"
+        onClick={() => detectCurrentLocation(true)}
+        disabled={isLocating}
+        title="Center on my current location"
+        className="absolute bottom-4 left-4 z-10 inline-flex items-center gap-1.5 rounded-xl bg-white/95 border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 shadow-md hover:bg-blue-50 hover:text-blue-700 transition-colors cursor-pointer disabled:opacity-60"
+      >
+        <LocateFixed className={`h-3.5 w-3.5 text-blue-600 ${isLocating ? 'animate-pulse' : ''}`} />
+        <span>{isLocating ? 'Locating...' : 'My Location'}</span>
+      </button>
       <div ref={mapRef} className="h-full w-full min-h-[340px]" />
     </div>
   );
