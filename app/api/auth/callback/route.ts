@@ -52,12 +52,14 @@ export async function GET(req: NextRequest) {
     }
 
     const mode = req.cookies.get(OAUTH_MODE_COOKIE)?.value === "signup" ? "signup" : "login";
-    const preferredRole = req.cookies.get(OAUTH_ROLE_COOKIE)?.value === "caregiver" ? "caregiver" : "user";
+    const rawPreferredRole = req.cookies.get(OAUTH_ROLE_COOKIE)?.value;
+    const hasExplicitRole = rawPreferredRole === "caregiver" || rawPreferredRole === "user";
+    const preferredRole: "user" | "caregiver" = rawPreferredRole === "caregiver" ? "caregiver" : "user";
     const existingProfile = await findExistingProfileByUserOrEmail(data.user.id, data.user.email);
     const isNewUser = !existingProfile || isBrandNewAuthUser(data.user);
 
-    // Case 1: Brand-new Google user coming from /login -> let them pick Family or Caregiver
-    if (isNewUser && mode === "login") {
+    // Case 1: Brand-new Google user coming from /login OR /get-started without an explicit role -> let them pick Family or Caregiver
+    if (isNewUser && (mode === "login" || !hasExplicitRole)) {
       const metadata = data.user.user_metadata || {};
       const pendingPayload = JSON.stringify({
         userId: data.user.id,

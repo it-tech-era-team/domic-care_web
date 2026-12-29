@@ -64,4 +64,24 @@ describe("Phase 6 Step 1: Strong Password Enforcement & Deleted Account Login Sa
     assert.ok(callbackRoute.includes('.includes("banned")'));
     assert.ok(callbackRoute.includes("No account exists with this email address."));
   });
+
+  it("routes /get-started Google signup without explicit role to /choose-role instead of auto-creating family", () => {
+    const getStartedPage = fs.readFileSync(
+      path.join(process.cwd(), "app/get-started/page.tsx"),
+      "utf8"
+    );
+    const googleRoute = fs.readFileSync(
+      path.join(process.cwd(), "app/api/auth/google/route.ts"),
+      "utf8"
+    );
+    const callbackRoute = fs.readFileSync(
+      path.join(process.cwd(), "app/api/auth/callback/route.ts"),
+      "utf8"
+    );
+
+    assert.ok(getStartedPage.includes('href="/api/auth/google?mode=signup"'));
+    assert.ok(!getStartedPage.includes("mode=signup&role=${selectedRole}"));
+    assert.ok(googleRoute.includes('rawRole === "caregiver" || rawRole === "user" ? rawRole : undefined'));
+    assert.ok(callbackRoute.includes('if (isNewUser && (mode === "login" || !hasExplicitRole))'));
+  });
 });

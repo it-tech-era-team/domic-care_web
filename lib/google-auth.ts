@@ -404,6 +404,8 @@ export function applyPkceCookie(
       "Set-Cookie",
       buildSetCookieHeader(OAUTH_ROLE_COOKIE, role, baseOpts)
     );
+  } else {
+    appendClearCookieHeaders(res, OAUTH_ROLE_COOKIE, domain, isProd);
   }
   if (mode === "login" || mode === "signup") {
     res.headers.append(

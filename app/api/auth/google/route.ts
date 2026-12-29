@@ -9,7 +9,8 @@ export async function GET(req: NextRequest) {
 
     const origin = getPublicOrigin(req);
     const mode = req.nextUrl.searchParams.get("mode") === "signup" ? "signup" : "login";
-    const role = req.nextUrl.searchParams.get("role") === "caregiver" ? "caregiver" : "user";
+    const rawRole = req.nextUrl.searchParams.get("role");
+    const role = rawRole === "caregiver" || rawRole === "user" ? rawRole : undefined;
     const redirectTo = `${origin}/api/auth/callback`;
 
     const { data, error } = await supabase.auth.signInWithOAuth({
