@@ -43,7 +43,7 @@ describe("Phase 6 Step 3: Reported Issue Lock & Admin Dispute Resolution Contrac
     assert.ok(userPayments.includes("Mark as Complete"));
   });
 
-  it("provides Admin Reported Issues sidebar link, page, and 3-action resolution API", () => {
+  it("provides Admin Reported Issues sidebar link, page, and 2-action payout resolution API (no Refund Family button)", () => {
     const sidebar = fs.readFileSync(path.join(process.cwd(), "components/Sidebar.tsx"), "utf8");
     const issuesPage = fs.readFileSync(
       path.join(process.cwd(), "app/admin/issues/page.tsx"),
@@ -53,12 +53,23 @@ describe("Phase 6 Step 3: Reported Issue Lock & Admin Dispute Resolution Contrac
       path.join(process.cwd(), "app/api/admin/issues/[id]/resolve/route.ts"),
       "utf8"
     );
+    const cgDashboard = fs.readFileSync(
+      path.join(process.cwd(), "app/caregiver/dashboard/page.tsx"),
+      "utf8"
+    );
+    const cgBookings = fs.readFileSync(
+      path.join(process.cwd(), "app/caregiver/bookings/page.tsx"),
+      "utf8"
+    );
 
     assert.ok(sidebar.includes("/admin/issues"));
     assert.ok(issuesPage.includes("apply_penalty_and_release"));
     assert.ok(issuesPage.includes("waive_and_release"));
-    assert.ok(issuesPage.includes("refund_family"));
+    assert.ok(!issuesPage.includes("Refund Family"));
+    assert.ok(!resolveRoute.includes("refund_family"));
     assert.ok(resolveRoute.includes("executeCaregiverTransferForBooking"));
-    assert.ok(resolveRoute.includes("stripe.refunds.create"));
+    assert.ok(cgDashboard.includes("VisitTrackingPanel"));
+    assert.ok(cgBookings.includes("VisitTrackingPanel"));
+    assert.ok(!cgBookings.includes("Mark Completed"));
   });
 });

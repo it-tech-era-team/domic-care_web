@@ -8,6 +8,8 @@ import { useCareConnect, Booking } from '@/context/useCareConnect';
 import { formatCurrency } from '@/lib/currency';
 import { formatBookingDateRange, formatBookingTimeRange } from '@/lib/booking-date';
 import StructuredAddressView from '@/components/StructuredAddressView';
+import CareRecipientSummaryCard from '@/components/CareRecipientSummaryCard';
+import VisitTrackingPanel from '@/components/VisitTrackingPanel';
 import {
   Calendar,
   Euro,
@@ -30,7 +32,7 @@ import {
 
 export default function CaregiverDashboard() {
   const router = useRouter();
-  const { currentUser, bookings, caregivers, updateBookingStatus, createConversation } = useCareConnect();
+  const { currentUser, bookings, caregivers, refreshData, updateBookingStatus, createConversation } = useCareConnect();
 
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
   const [actionType, setActionType] = useState<'accept' | 'reject' | 'complete' | null>(null);
@@ -443,8 +445,12 @@ export default function CaregiverDashboard() {
                             {job.serviceName} Session
                           </span>
                         </div>
-                        <span className="rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 px-3 py-1 text-[10px] font-bold uppercase">
-                          Confirmed
+                        <span className={`rounded-full px-3 py-1 text-[10px] font-bold uppercase border ${
+                          job.paymentStatus === 'paid'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : 'bg-purple-50 text-purple-700 border-purple-200'
+                        }`}>
+                          {job.paymentStatus === 'paid' ? 'Confirmed • Paid' : 'Awaiting Family Payment'}
                         </span>
                       </div>
 
@@ -464,6 +470,16 @@ export default function CaregiverDashboard() {
                         )}
                       </div>
 
+                      {job.careRecipient && (
+                        <CareRecipientSummaryCard recipient={job.careRecipient} />
+                      )}
+
+                      <VisitTrackingPanel
+                        booking={job}
+                        role="caregiver"
+                        onUpdated={() => refreshData()}
+                      />
+
                       <div className="flex items-center gap-2 pt-1">
                         <button
                           onClick={async () => {
@@ -478,23 +494,6 @@ export default function CaregiverDashboard() {
                         >
                           <MessageSquare size={14} />
                           <span>Chat with Client</span>
-                        </button>
-
-                        <button
-                          onClick={() => handleComplete(job.id)}
-                          disabled={!canCompleteBooking(job.endDate) || actionLoadingId === job.id}
-                          className={`rounded-xl px-4 py-2.5 text-xs font-bold shadow-xs transition inline-flex items-center gap-1.5
-                            ${actionLoadingId === job.id
-                              ? "bg-emerald-600 text-white opacity-80 cursor-not-allowed"
-                              : canCompleteBooking(job.endDate)
-                              ? "bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
-                              : "bg-slate-200 text-slate-400 cursor-not-allowed border border-slate-200"
-                            }`}
-                        >
-                          {actionLoadingId === job.id && actionType === 'complete' && (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin text-white" />
-                          )}
-                          <span>{actionLoadingId === job.id && actionType === 'complete' ? "Completing..." : "Complete"}</span>
                         </button>
                       </div>
                     </div>

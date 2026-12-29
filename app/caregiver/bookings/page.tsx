@@ -237,24 +237,41 @@ export default function CaregiverBookings() {
 
                 <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                   {/* Status Badge */}
-                  <span className={`
-                    inline-flex items-center gap-1 rounded-full px-3 py-1 text-[10px] font-bold border capitalize
-                    ${b.status === 'pending' && 'bg-amber-50 text-amber-800 border-amber-200'}
-                    ${b.status === 'accepted' && 'bg-emerald-50 text-emerald-800 border-emerald-200'}
-                    ${b.status === 'awaiting_payment' && 'bg-emerald-50 text-emerald-800 border-emerald-200'}
-                    ${b.status === 'awaiting_family_approval' && 'bg-amber-50 text-amber-800 border-amber-200'}
-                    ${b.status === 'completed' && 'bg-blue-50 text-blue-700 border-blue-200'}
-                    ${b.status === 'cancelled' && 'bg-rose-50 text-rose-800 border-rose-200'}
-                    ${b.status === 'rejected' && 'bg-rose-50 text-rose-800 border-rose-200'}
-                  `}>
-                    {b.status === 'pending' && 'Awaiting Your Approval'}
-                    {b.status === 'accepted' && 'Scheduled'}
-                    {b.status === 'awaiting_payment' && 'Scheduled'}
-                    {b.status === 'awaiting_family_approval' && 'Awaiting Family Approval'}
-                    {b.status === 'completed' && 'Completed'}
-                    {b.status === 'cancelled' && 'Cancelled by family'}
-                    {b.status === 'rejected' && 'Declined by you'}
-                  </span>
+                  {(() => {
+                    const isDisputed = b.paymentStatus === 'disputed' || Boolean(b.familyDisputeReason?.trim());
+                    const isPaidAccepted = b.status === 'accepted' && b.paymentStatus === 'paid';
+                    const isUnpaidAccepted = b.status === 'awaiting_payment' || (b.status === 'accepted' && b.paymentStatus !== 'paid');
+                    return (
+                      <span className={`
+                        inline-flex items-center gap-1 rounded-full px-3 py-1 text-[10px] font-bold border capitalize
+                        ${isDisputed && 'bg-rose-50 text-rose-700 border-rose-300 font-extrabold'}
+                        ${!isDisputed && b.status === 'pending' && 'bg-amber-50 text-amber-800 border-amber-200'}
+                        ${!isDisputed && isPaidAccepted && 'bg-emerald-50 text-emerald-800 border-emerald-200 font-extrabold'}
+                        ${!isDisputed && isUnpaidAccepted && 'bg-purple-50 text-purple-700 border-purple-200'}
+                        ${!isDisputed && b.status === 'awaiting_family_approval' && 'bg-amber-50 text-amber-800 border-amber-200'}
+                        ${!isDisputed && b.status === 'completed' && 'bg-blue-50 text-blue-700 border-blue-200'}
+                        ${!isDisputed && (b.status === 'cancelled' || b.status === 'rejected') && 'bg-rose-50 text-rose-700 border-rose-200'}
+                      `}>
+                        {isDisputed
+                          ? (b.disputeResolvedAt ? 'Issue Resolved' : 'Issue Reported')
+                          : b.status === 'pending'
+                          ? 'Awaiting Your Approval'
+                          : isPaidAccepted
+                          ? 'Confirmed • Paid'
+                          : isUnpaidAccepted
+                          ? 'Awaiting Family Payment'
+                          : b.status === 'awaiting_family_approval'
+                          ? 'Awaiting Family Confirmation'
+                          : b.status === 'completed'
+                          ? 'Completed'
+                          : b.status === 'cancelled'
+                          ? 'Cancelled by family'
+                          : b.status === 'rejected'
+                          ? 'Declined by you'
+                          : b.status}
+                      </span>
+                    );
+                  })()}
 
                   {/* Actions */}
                   {b.status === 'pending' && (
@@ -298,7 +315,7 @@ export default function CaregiverBookings() {
                     <div className="flex items-center gap-2">
                       <button
                         onClick={async () => {
-                          const convId = await createConversation(currentUser.id);
+                          const convId = await createConversation(b.userId);
                           if (convId) {
                             router.push(`/caregiver/messages?conv=${convId}`);
                           } else {
@@ -309,21 +326,6 @@ export default function CaregiverBookings() {
                       >
                         <MessageSquare className="h-3.5 w-3.5" />
                         <span>Chat with Client</span>
-                      </button>
-
-                      <button
-                        onClick={() => handleComplete(b.id)}
-                        disabled={actionLoadingId === b.id}
-                        className="rounded-xl px-3.5 py-1.5 text-[11px] font-black shadow-xs transition-all inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer active:scale-95 disabled:opacity-50"
-                      >
-                        {actionLoadingId === b.id && actionType === 'complete' && (
-                          <Loader2 className="h-3 w-3 animate-spin text-white" />
-                        )}
-                        <span>
-                          {actionLoadingId === b.id && actionType === 'complete'
-                            ? "Completing..."
-                            : "Mark Completed"}
-                        </span>
                       </button>
                     </div>
                   )}

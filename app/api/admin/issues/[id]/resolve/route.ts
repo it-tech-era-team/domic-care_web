@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { requireAuth } from "@/lib/auth-guard";
 import { apiError } from "@/lib/api-response";
-import { stripe } from "@/lib/stripe";
 import {
   executeCaregiverTransferForBooking,
   getWalletPolicy,
@@ -11,8 +10,7 @@ import { calculatePenaltyCents } from "@/lib/visit-tracking";
 
 type ResolutionAction =
   | "apply_penalty_and_release"
-  | "waive_and_release"
-  | "refund_family";
+  | "waive_and_release";
 
 export async function POST(
   req: NextRequest,
@@ -29,13 +27,13 @@ export async function POST(
       typeof body?.note === "string" ? body.note.trim().slice(0, 1000) : "";
 
     if (
-      !["apply_penalty_and_release", "waive_and_release", "refund_family"].includes(
+      !["apply_penalty_and_release", "waive_and_release"].includes(
         action
       )
     ) {
       return apiError(
         "VALIDATION_ERROR",
-        "Action must be 'apply_penalty_and_release', 'waive_and_release', or 'refund_family'.",
+        "Action must be 'apply_penalty_and_release' or 'waive_and_release'.",
         400
       );
     }
@@ -208,90 +206,11 @@ export async function POST(
       });
     }
 
-    // action === "refund_family"
-    let stripeRefundId: string | null = null;
-    if (booking.payment_intent_id && !booking.payment_intent_id.startsWith("pi_mock_")) {
-      try {
-        const refund = await stripe.refunds.create(
-          {
-            payment_intent: booking.payment_intent_id,
-            reason: "requested_by_customer",
-            metadata: {
-              booking_id: bookingId,
-              resolved_by: user.id,
-            },
-          },
-          { idempotencyKey: `refund_booking_${bookingId}` }
-        );
-        stripeRefundId = refund.id;
-      } catch (refundErr: any) {
-        const code = refundErr?.code || "";
-        if (code !== "charge_already_refunded") {
-          console.error("[POST /api/admin/issues/[id]/resolve] Stripe refund error:", refundErr);
-          return apiError(
-            "STRIPE_REFUND_FAILED",
-            refundErr?.message || "Could not process Stripe refund.",
-            502
-          );
-        }
-      }
-    }
-
-    const { error: refundUpdErr } = await supabase
-      .from("bookings")
-      .update({
-        status: "cancelled",
-        payment_status: "refunded",
-        penalty_status: "applied",
-        dispute_resolved_at: nowIso,
-        dispute_resolved_by: user.id,
-        dispute_resolution_action: action,
-        dispute_resolution_note: note || "Full payment refunded to family by Admin.",
-        updated_at: nowIso,
-      })
-      .eq("id", bookingId);
-
-    if (refundUpdErr) {
-      return apiError("DATABASE_ERROR", refundUpdErr.message, 500);
-    }
-
-    await supabase
-      .from("caregiver_earnings")
-      .update({
-        status: "reversed",
-        updated_at: nowIso,
-      })
-      .eq("booking_id", bookingId);
-
-    await supabase.from("notifications").insert([
-      {
-        user_id: booking.user_id,
-        title: "Refund Issued",
-        message: `Admin approved a full refund of €${Number(booking.total_amount || 0).toFixed(2)} for booking #${bookingId.slice(0, 8)}.${note ? ` Note: ${note}` : ""}`,
-        type: "booking_update",
-        is_read: false,
-      },
-      {
-        user_id: booking.caregiver_id,
-        title: "Booking Refunded After Dispute",
-        message: `Admin refunded booking #${bookingId.slice(0, 8)} to the family following a reported issue; payout has been cancelled.${note ? ` Note: ${note}` : ""}`,
-        type: "booking_update",
-        is_read: false,
-      },
-    ]);
-
-    await supabase.from("admin_logs").insert({
-      admin_id: user.id,
-      action: "resolve_dispute_refund_family",
-      target_id: bookingId,
-      details: `Refunded €${Number(booking.total_amount || 0).toFixed(2)} to family${stripeRefundId ? ` (${stripeRefundId})` : ""}. ${note}`,
-    });
-
-    return NextResponse.json({
-      success: true,
-      action,
-      stripeRefundId,
-    });
+    return apiError(
+      "VALIDATION_ERROR",
+      "Unsupported resolution action.",
+      400
+    );
   } catch (err: any) {
     console.error("[POST /api/admin/issues/[id]/resolve] Error:", err);
     return apiError("INTERNAL_ERROR", err?.message || "Failed to resolve issue.", 500);

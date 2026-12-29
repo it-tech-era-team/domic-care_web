@@ -9,7 +9,6 @@ import {
   FileText,
   Loader2,
   RefreshCw,
-  RotateCcw,
   ShieldAlert,
   ShieldCheck,
   User,
@@ -100,12 +99,11 @@ export default function AdminReportedIssuesPage() {
 
   const handleResolve = async (
     item: AdminIssueItem,
-    action: 'apply_penalty_and_release' | 'waive_and_release' | 'refund_family'
+    action: 'apply_penalty_and_release' | 'waive_and_release'
   ) => {
     const confirmLabels: Record<typeof action, string> = {
       apply_penalty_and_release: `Apply ${(item.penaltyBps / 100).toFixed(0)}% penalty (${formatCurrency(item.penaltyAmountCents / 100)}) and release ${formatCurrency(item.penalizedNetCents / 100)} to ${item.caregiverName}?`,
       waive_and_release: `Waive penalty and release full payout (${formatCurrency(item.baseNetCents / 100)}) to ${item.caregiverName}?`,
-      refund_family: `Refund full ${formatCurrency(item.grossCents / 100)} to ${item.familyName} and cancel caregiver payout?`,
     };
     if (!window.confirm(confirmLabels[action])) return;
 
@@ -155,7 +153,7 @@ export default function AdminReportedIssuesPage() {
             Reported Issues &amp; Disputes
           </h1>
           <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Review family-reported visit issues and late check-in penalties, then decide payout release or refund.
+            Review family-reported visit issues and late check-in penalties, then decide caregiver payout release.
           </p>
         </div>
         <button
@@ -174,12 +172,12 @@ export default function AdminReportedIssuesPage() {
         <div className="rounded-2xl border border-rose-200 bg-rose-50/70 p-4">
           <p className="text-[11px] font-bold uppercase tracking-wider text-rose-700">Open Issues</p>
           <p className="mt-1 text-2xl font-black text-rose-900">{openCount}</p>
-          <p className="text-[11px] font-semibold text-rose-700/80">Awaiting Admin payout/refund decision</p>
+          <p className="text-[11px] font-semibold text-rose-700/80">Awaiting Admin payout decision</p>
         </div>
         <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4">
           <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">Resolved Cases</p>
           <p className="mt-1 text-2xl font-black text-emerald-900">{resolvedCount}</p>
-          <p className="text-[11px] font-semibold text-emerald-700/80">Penalty applied, waived, or refunded</p>
+          <p className="text-[11px] font-semibold text-emerald-700/80">Penalty applied or waived &amp; released</p>
         </div>
         <div className="rounded-2xl border border-slate-200 bg-white p-4">
           <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Total Flagged</p>
@@ -378,16 +376,6 @@ export default function AdminReportedIssuesPage() {
                     >
                       <CheckCircle2 className="h-3.5 w-3.5" />
                       Waive Penalty &amp; Release Full ({formatCurrency(item.baseNetCents / 100)})
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={busyId === item.bookingId}
-                      onClick={() => handleResolve(item, 'refund_family')}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 hover:bg-rose-100 px-4 py-2.5 text-xs font-extrabold text-rose-700 cursor-pointer disabled:opacity-60"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5" />
-                      Refund Family ({formatCurrency(item.grossCents / 100)})
                     </button>
                   </div>
                 </div>
