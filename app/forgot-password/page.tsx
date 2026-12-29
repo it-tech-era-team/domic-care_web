@@ -4,6 +4,8 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
+import PasswordStrengthRules from '@/components/PasswordStrengthRules';
+import { validatePasswordStrength } from '@/lib/validation';
 import {
   KeyRound, Mail, ArrowRight, Loader2, Zap, Clock,
   MapPin, PhoneCall, ShieldAlert, CheckCircle2, ArrowLeft,
@@ -144,8 +146,12 @@ export default function ForgotPasswordPage() {
     e.preventDefault();
     if (isSubmitting) return;
 
-    if (newPassword.length < 6) {
-      setError('Password must be at least 6 characters long.');
+    const pwCheck = validatePasswordStrength(newPassword);
+    if (!pwCheck.valid) {
+      setError(
+        pwCheck.error ||
+          'Password must be at least 8 characters and include uppercase, lowercase, a number, and a special character.'
+      );
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -468,11 +474,11 @@ export default function ForgotPasswordPage() {
                           id="newPass"
                           type={showPassword ? 'text' : 'password'}
                           required
-                          minLength={6}
+                          minLength={8}
                           disabled={isSubmitting}
                           value={newPassword}
                           onChange={(e) => setNewPassword(e.target.value)}
-                          placeholder="At least 6 characters"
+                          placeholder="Strong password (8+ chars)"
                           className="w-full rounded-2xl border border-slate-200 bg-slate-50/80 pl-11 pr-11 py-3 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none focus:ring-4 focus:ring-blue-600/10 transition-all"
                         />
                         <button
@@ -483,6 +489,7 @@ export default function ForgotPasswordPage() {
                           {showPassword ? <EyeOff className="h-4.5 w-4.5" /> : <Eye className="h-4.5 w-4.5" />}
                         </button>
                       </div>
+                      <PasswordStrengthRules password={newPassword} />
                     </div>
 
                     <div className="space-y-1.5">
@@ -495,7 +502,7 @@ export default function ForgotPasswordPage() {
                           id="confirmPass"
                           type={showPassword ? 'text' : 'password'}
                           required
-                          minLength={6}
+                          minLength={8}
                           disabled={isSubmitting}
                           value={confirmPassword}
                           onChange={(e) => setConfirmPassword(e.target.value)}

@@ -21,7 +21,13 @@ export async function GET(req: NextRequest) {
   const oauthError = req.nextUrl.searchParams.get("error_description") || req.nextUrl.searchParams.get("error");
 
   if (oauthError) {
-    return NextResponse.redirect(`${origin}/login?error=${encodeURIComponent(oauthError)}`);
+    const normalizedErr = oauthError.toLowerCase();
+    const friendlyMessage = normalizedErr.includes("banned")
+      ? "No account exists with this email address. Please sign up to create a new account."
+      : oauthError;
+    const res = NextResponse.redirect(`${origin}/login?error=${encodeURIComponent(friendlyMessage)}`);
+    clearOAuthTempCookies(res, cookieDomain);
+    return res;
   }
 
   if (!code) {
@@ -34,9 +40,15 @@ export async function GET(req: NextRequest) {
 
     if (error || !data?.session || !data?.user) {
       console.error("[GET /api/auth/callback] exchangeCodeForSession failed:", error);
-      return NextResponse.redirect(
-        `${origin}/login?error=${encodeURIComponent(error?.message || "Google authentication failed.")}`
+      const errMsg = error?.message || "Google authentication failed.";
+      const friendlyMessage = errMsg.toLowerCase().includes("banned")
+        ? "No account exists with this email address. Please sign up to create a new account."
+        : errMsg;
+      const res = NextResponse.redirect(
+        `${origin}/login?error=${encodeURIComponent(friendlyMessage)}`
       );
+      clearOAuthTempCookies(res, cookieDomain);
+      return res;
     }
 
     const mode = req.cookies.get(OAUTH_MODE_COOKIE)?.value === "signup" ? "signup" : "login";

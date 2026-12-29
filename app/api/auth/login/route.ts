@@ -8,21 +8,26 @@ import bcrypt from "bcryptjs";
 export async function POST(req: NextRequest) {
   try {
     const { email, password } = await req.json().catch(() => ({}));
-    if (!email || !password) {
+    const rawEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+    if (!rawEmail || !password) {
       return NextResponse.json({ error: "Email and password are required" }, { status: 400 });
     }
 
     const supabaseServer = createServerSupabaseClient();
     
-    // Retrieve the profile from the database to check bcrypt password_hash
+    // Retrieve active (non-deleted) profile from the database to check bcrypt password_hash
     const { data: profile, error: profileErr } = await supabaseServer
       .from("profiles")
-      .select("id, role, full_name, password_hash, phone, avatar_url")
-      .eq("email", email)
-      .single();
+      .select("id, role, full_name, password_hash, phone, avatar_url, is_deleted")
+      .ilike("email", rawEmail)
+      .eq("is_deleted", false)
+      .maybeSingle();
 
-    if (profileErr || !profile) {
-      return NextResponse.json({ error: "Invalid credentials" }, { status: 401 });
+    if (profileErr || !profile || profile.is_deleted) {
+      return NextResponse.json(
+        { error: "No account exists with this email address." },
+        { status: 401 }
+      );
     }
 
     // Verify password against stored password_hash
@@ -36,29 +41,32 @@ export async function POST(req: NextRequest) {
     });
 
     let { data, error } = await supabase.auth.signInWithPassword({
-      email,
+      email: rawEmail,
       password,
     });
 
     // HEALING CASE 1: bcrypt matched database password_hash, but Supabase Auth had desynced password or unconfirmed email
     if (isMatch && (error || !data?.session)) {
-      try {
-        // Auto-heal Supabase Auth user password & confirm email via admin API
-        await supabaseServer.auth.admin.updateUserById(profile.id, {
-          password,
-          email_confirm: true,
-        });
-        // Retry Supabase Auth sign-in
-        const retryResult = await supabase.auth.signInWithPassword({
-          email,
-          password,
-        });
-        if (retryResult.data?.session && !retryResult.error) {
-          data = retryResult.data;
-          error = null;
+      const errLower = (error?.message || "").toLowerCase();
+      if (!errLower.includes("banned")) {
+        try {
+          // Auto-heal Supabase Auth user password & confirm email via admin API
+          await supabaseServer.auth.admin.updateUserById(profile.id, {
+            password,
+            email_confirm: true,
+          });
+          // Retry Supabase Auth sign-in
+          const retryResult = await supabase.auth.signInWithPassword({
+            email: rawEmail,
+            password,
+          });
+          if (retryResult.data?.session && !retryResult.error) {
+            data = retryResult.data;
+            error = null;
+          }
+        } catch (adminSyncErr) {
+          console.warn("[POST /api/auth/login] Supabase Auth auto-heal warning:", adminSyncErr);
         }
-      } catch (adminSyncErr) {
-        console.warn("[POST /api/auth/login] Supabase Auth auto-heal warning:", adminSyncErr);
       }
     }
 
@@ -76,6 +84,13 @@ export async function POST(req: NextRequest) {
     }
 
     if (!isMatch || error || !data?.session) {
+      const rawErrMsg = (error?.message || "").toLowerCase();
+      if (rawErrMsg.includes("banned")) {
+        return NextResponse.json(
+          { error: "No account exists with this email address." },
+          { status: 401 }
+        );
+      }
       return NextResponse.json({ error: error?.message || "Invalid credentials" }, { status: 401 });
     }
 

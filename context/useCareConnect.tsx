@@ -95,6 +95,10 @@ export interface Booking {
   visitNotes?: string;
   lateMinutes?: number;
   familyThumbsRating?: 'like' | 'dislike' | null;
+  familyDisputeReason?: string;
+  disputeResolvedAt?: string | null;
+  disputeResolutionAction?: string | null;
+  disputeResolutionNote?: string;
   penaltyBps?: number;
   penaltyAmountCents?: number;
   penaltyReason?: string;

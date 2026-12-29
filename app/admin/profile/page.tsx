@@ -5,7 +5,8 @@ import { useCareConnect } from '@/context/useCareConnect';
 import MediaPicker from '@/components/MediaPicker';
 import LanguageSettingsCard from '@/components/LanguageSettingsCard';
 import InternationalPhoneInput from '@/components/InternationalPhoneInput';
-import { isValidE164 } from '@/lib/validation';
+import PasswordStrengthRules from '@/components/PasswordStrengthRules';
+import { isValidE164, validatePasswordStrength } from '@/lib/validation';
 import {
   User, Mail, Phone, Lock, Eye, EyeOff, ShieldCheck,
   AlertCircle, CheckCircle2, Shield
@@ -68,8 +69,12 @@ export default function AdminProfilePage() {
         setPasswordError('New password and confirm password do not match.');
         return;
       }
-      if (newPassword.length < 6) {
-        setPasswordError('Password must be at least 6 characters long.');
+      const pwCheck = validatePasswordStrength(newPassword);
+      if (!pwCheck.valid) {
+        setPasswordError(
+          pwCheck.error ||
+            'Password must be at least 8 characters and include uppercase, lowercase, a number, and a special character.'
+        );
         return;
       }
     }
@@ -83,8 +88,8 @@ export default function AdminProfilePage() {
       avatarUrl,
     };
 
-    if (newPassword && newPassword.trim().length >= 6) {
-      payload.password = newPassword.trim();
+    if (newPassword && newPassword.trim().length > 0) {
+      payload.password = newPassword;
     }
 
     const success = await updateUserProfile(payload);
@@ -227,6 +232,7 @@ export default function AdminProfilePage() {
               </div>
 
             </div>
+            {newPassword.length > 0 && <PasswordStrengthRules password={newPassword} />}
           </div>
 
           {/* Section 2: Security & Password Update */}

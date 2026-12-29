@@ -17,8 +17,7 @@ import {
 
 export default function UserBookings() {
   const router = useRouter();
-  const { currentUser, bookings, refreshData, updateBookingStatus, approveJobCompletion, reportJobIssue, createConversation, submitReview } = useCareConnect();
-  const [approvingId, setApprovingId] = useState<string | null>(null);
+  const { currentUser, bookings, refreshData, updateBookingStatus, createConversation, submitReview } = useCareConnect();
 
   // Tab State
   const [activeTab, setActiveTab] = useState<'all' | 'pending' | 'awaiting_payment' | 'accepted' | 'completed' | 'cancelled'>('all');
@@ -205,65 +204,45 @@ export default function UserBookings() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2.5">
-                    <span className={`
-                      inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[10px] font-bold border capitalize
-                      ${b.status === 'pending' && 'bg-amber-50 text-amber-700 border-amber-200'}
-                      ${b.status === 'awaiting_payment' && 'bg-purple-50 text-purple-700 border-purple-200 font-extrabold animate-pulse'}
-                      ${b.status === 'accepted' && b.paymentStatus === 'paid' && 'bg-emerald-50 text-emerald-800 border-emerald-200 font-extrabold'}
-                      ${b.status === 'accepted' && b.paymentStatus !== 'paid' && 'bg-blue-50 text-blue-700 border-blue-200 font-bold'}
-                      ${b.status === 'awaiting_family_approval' && 'bg-amber-50 text-amber-800 border-amber-300 font-extrabold'}
-                      ${b.status === 'completed' && 'bg-slate-100 text-slate-700 border-slate-200'}
-                      ${b.status === 'cancelled' && 'bg-rose-50 text-rose-700 border-rose-200'}
-                    `}>
-                      {b.status === 'awaiting_family_approval' ? (
-                        'Awaiting Your Approval'
-                      ) : b.paymentStatus === 'paid' ? (
-                        <>
-                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                          <span>Paid • Scheduled</span>
-                        </>
-                      ) : b.status === 'awaiting_payment' ? (
-                        'Awaiting Payment'
-                      ) : b.status === 'accepted' ? (
-                        'Accepted (Awaiting Payment)'
-                      ) : (
-                        b.status
-                      )}
-                    </span>
+                    {(() => {
+                      const isDisputed = b.paymentStatus === 'disputed' || Boolean(b.familyDisputeReason?.trim());
+                      return (
+                        <span className={`
+                          inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[10px] font-bold border capitalize
+                          ${isDisputed && 'bg-rose-50 text-rose-700 border-rose-300 font-extrabold'}
+                          ${!isDisputed && b.status === 'pending' && 'bg-amber-50 text-amber-700 border-amber-200'}
+                          ${!isDisputed && b.status === 'awaiting_payment' && 'bg-purple-50 text-purple-700 border-purple-200 font-extrabold animate-pulse'}
+                          ${!isDisputed && b.status === 'accepted' && b.paymentStatus === 'paid' && 'bg-emerald-50 text-emerald-800 border-emerald-200 font-extrabold'}
+                          ${!isDisputed && b.status === 'accepted' && b.paymentStatus !== 'paid' && 'bg-blue-50 text-blue-700 border-blue-200 font-bold'}
+                          ${!isDisputed && b.status === 'awaiting_family_approval' && 'bg-amber-50 text-amber-800 border-amber-300 font-extrabold'}
+                          ${!isDisputed && b.status === 'completed' && 'bg-slate-100 text-slate-700 border-slate-200'}
+                          ${!isDisputed && b.status === 'cancelled' && 'bg-rose-50 text-rose-700 border-rose-200'}
+                        `}>
+                          {isDisputed ? (
+                            <>
+                              <AlertTriangle className="h-3.5 w-3.5 text-rose-600" />
+                              <span>{b.disputeResolvedAt ? 'Issue Resolved' : 'Issue Reported'}</span>
+                            </>
+                          ) : b.status === 'awaiting_family_approval' ? (
+                            'Awaiting Confirmation'
+                          ) : b.paymentStatus === 'paid' ? (
+                            <>
+                              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                              <span>Paid • Scheduled</span>
+                            </>
+                          ) : b.status === 'awaiting_payment' ? (
+                            'Awaiting Payment'
+                          ) : b.status === 'accepted' ? (
+                            'Accepted (Awaiting Payment)'
+                          ) : (
+                            b.status
+                          )}
+                        </span>
+                      );
+                    })()}
 
-                    {b.status === 'awaiting_family_approval' && (
-                      <>
-                        <button
-                          disabled={approvingId === b.id}
-                          onClick={async () => {
-                            setApprovingId(b.id);
-                            await approveJobCompletion(b.id);
-                            setApprovingId(null);
-                          }}
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3.5 py-1.5 text-xs font-black text-white shadow-sm cursor-pointer disabled:opacity-50"
-                        >
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                          <span>{approvingId === b.id ? 'Approving...' : 'Approve & Release Payment'}</span>
-                        </button>
-                        <button
-                          disabled={approvingId === b.id}
-                          onClick={async () => {
-                            const reason = window.prompt('Please describe the issue with this completed job:');
-                            if (reason && reason.trim()) {
-                              setApprovingId(b.id);
-                              await reportJobIssue(b.id, reason.trim());
-                              setApprovingId(null);
-                            }
-                          }}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 px-3 py-1.5 text-xs font-bold text-rose-700 cursor-pointer disabled:opacity-50"
-                        >
-                          <span>Report Issue</span>
-                        </button>
-                      </>
-                    )}
-
-                    {/* Pay Now Button when caregiver has accepted and NOT paid yet */}
-                    {(b.status === 'awaiting_payment' || b.status === 'accepted') && (b.totalAmount || 0) > 0 && b.paymentStatus !== 'paid' && (
+                    {/* Pay Now Button when caregiver has accepted and NOT paid/disputed/refunded yet */}
+                    {(b.status === 'awaiting_payment' || b.status === 'accepted') && (b.totalAmount || 0) > 0 && !['paid', 'disputed', 'refunded', 'transferred', 'payout_pending'].includes(b.paymentStatus || '') && (
                       <button
                         onClick={() => setPayBooking(b)}
                         className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 px-3.5 py-1.5 text-xs font-black text-white shadow-md shadow-blue-500/20 cursor-pointer active:scale-95 transition-all"

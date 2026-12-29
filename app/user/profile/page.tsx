@@ -8,7 +8,8 @@ import DeleteAccountCard from '@/components/DeleteAccountCard';
 import CareRecipientsCard from '@/components/CareRecipientsCard';
 import AddressAutocompleteInput from '@/components/AddressAutocompleteInput';
 import InternationalPhoneInput from '@/components/InternationalPhoneInput';
-import { isValidE164 } from '@/lib/validation';
+import PasswordStrengthRules from '@/components/PasswordStrengthRules';
+import { isValidE164, validatePasswordStrength } from '@/lib/validation';
 import { formatStructuredAddress, parseStructuredAddress } from '@/lib/address';
 import { User, Mail, Phone, CheckCircle2, Lock, Eye, EyeOff, ShieldCheck, AlertCircle } from 'lucide-react';
 
@@ -81,14 +82,18 @@ export default function UserProfileEdit() {
       return;
     }
 
-    // If user filled password, validate match and length
+    // If user filled password, validate match and strong password policy
     if (newPassword || confirmPassword) {
       if (newPassword !== confirmPassword) {
         setPasswordError('New password and confirm password do not match.');
         return;
       }
-      if (newPassword.length < 6) {
-        setPasswordError('Password must be at least 6 characters long.');
+      const pwCheck = validatePasswordStrength(newPassword);
+      if (!pwCheck.valid) {
+        setPasswordError(
+          pwCheck.error ||
+            'Password must be at least 8 characters and include uppercase, lowercase, a number, and a special character.'
+        );
         return;
       }
     }
@@ -116,8 +121,8 @@ export default function UserProfileEdit() {
       address: formattedArea,
     };
 
-    if (newPassword && newPassword.trim().length >= 6) {
-      payload.password = newPassword.trim();
+    if (newPassword && newPassword.trim().length > 0) {
+      payload.password = newPassword;
     }
 
     const success = await updateUserProfile(payload);
@@ -405,6 +410,7 @@ export default function UserProfileEdit() {
               </div>
 
             </div>
+            {newPassword.length > 0 && <PasswordStrengthRules password={newPassword} />}
             <p className="text-[11px] text-slate-400 font-medium italic">
               Leave password fields empty if you only wish to update profile details.
             </p>

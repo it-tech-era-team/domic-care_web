@@ -68,6 +68,9 @@ export async function PATCH(
         payment_status,
         payment_intent_id,
         transfer_id,
+        family_dispute_reason,
+        penalty_status,
+        penalty_amount_cents,
         services (
           name
         ),
@@ -190,12 +193,21 @@ export async function PATCH(
       targetStatus = "awaiting_family_approval";
     }
 
-    // Family (or Admin) approves completion -> marks completed & triggers automatic Stripe transfer
+    // Family (or Admin) approves completion -> marks completed & triggers automatic Stripe transfer (unless penalty pending review)
     const isApprovingCompletion =
       (isClient || isAdmin) &&
       (action === "approve_completion" || (status === "completed" && booking.status === "awaiting_family_approval"));
 
+    const isAlreadyDisputed =
+      booking.payment_status === "disputed" || Boolean((booking as any).family_dispute_reason);
+
     if (isApprovingCompletion) {
+      if (isAlreadyDisputed && !isAdmin) {
+        return NextResponse.json(
+          { error: "An issue has already been reported on this booking. Admin is reviewing it." },
+          { status: 409 }
+        );
+      }
       if (booking.status !== "awaiting_family_approval" && !isAdmin) {
         return NextResponse.json(
           { error: "Booking is not awaiting family completion approval" },
@@ -206,6 +218,12 @@ export async function PATCH(
     }
 
     const isReportingIssue = (isClient || isAdmin) && action === "report_issue";
+    if (isReportingIssue && isAlreadyDisputed) {
+      return NextResponse.json(
+        { error: "An issue has already been reported for this booking and is under admin review." },
+        { status: 409 }
+      );
+    }
 
     const updatePayload: Record<string, any> = {
       status: targetStatus,
@@ -237,22 +255,20 @@ export async function PATCH(
     }
 
     if (isReportingIssue) {
-      updatePayload.family_dispute_reason =
+      const cleanReason =
         typeof reason === "string" && reason.trim()
-          ? reason.trim()
+          ? reason.trim().slice(0, 1000)
           : "Family reported an issue with job completion.";
-      if (thumbsRating === "like" || thumbsRating === "dislike") {
-        updatePayload.family_thumbs_rating = thumbsRating;
-      } else {
-        updatePayload.family_thumbs_rating = "dislike";
-      }
+      updatePayload.payment_status = "disputed";
+      updatePayload.family_dispute_reason = cleanReason;
+      updatePayload.family_thumbs_rating = thumbsRating === "like" ? "like" : "dislike";
       const policy = await getWalletPolicy();
       const grossCents = Math.round(Number(booking.total_amount || 0) * 100);
       const penaltyCents = calculatePenaltyCents(grossCents, policy.penalty_bps);
       updatePayload.penalty_bps = policy.penalty_bps;
       updatePayload.penalty_amount_cents = penaltyCents;
       updatePayload.penalty_status = "pending_review";
-      updatePayload.penalty_reason = `Family reported issue: ${updatePayload.family_dispute_reason}`;
+      updatePayload.penalty_reason = `Family reported issue: ${cleanReason}`;
     }
 
     // Verify PaymentIntent with Stripe before marking booking paid (strictly no mock/unverified paid states)
@@ -338,15 +354,31 @@ export async function PATCH(
       }
     }
 
-    // Trigger automatic Stripe Transfer after Family approves completion
+    // Trigger automatic Stripe Transfer after Family approves completion ONLY when no penalty review is pending
+    const hasPendingPenaltyReview =
+      updatePayload.penalty_status === "pending_review" ||
+      (!isAdmin && (booking as any).penalty_status === "pending_review");
+
     let transferResult: { alreadyTransferred?: boolean; deferred?: boolean; transferId?: string; reason?: string } | null = null;
     if (targetStatus === "completed" && !isReportingIssue) {
-      transferResult = await executeCaregiverTransferForBooking(booking.id);
-      if (transferResult?.transferId) {
-        updatePayload.transfer_id = transferResult.transferId;
-        updatePayload.payment_status = "transferred";
-      } else if (transferResult?.deferred) {
+      if (hasPendingPenaltyReview) {
         updatePayload.payment_status = "payout_pending";
+        await supabase
+          .from("bookings")
+          .update({ payment_status: "payout_pending", updated_at: new Date().toISOString() })
+          .eq("id", booking.id);
+        await notifyAdminsFinancialAlert(
+          "Penalty Review Required Before Payout",
+          `Booking ${booking.id} was marked complete with a pending penalty review. Open Reported Issues to apply or waive penalty and release payout.`
+        );
+      } else {
+        transferResult = await executeCaregiverTransferForBooking(booking.id);
+        if (transferResult?.transferId) {
+          updatePayload.transfer_id = transferResult.transferId;
+          updatePayload.payment_status = "transferred";
+        } else if (transferResult?.deferred) {
+          updatePayload.payment_status = "payout_pending";
+        }
       }
     }
 

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifyRequestSessionDetails, verifyRequestSession, setAuthCookies, clearAuthCookies } from "@/lib/supabase-auth";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
-import { normalizePhoneE164 } from "@/lib/validation";
+import { normalizePhoneE164, validatePasswordStrength } from "@/lib/validation";
 import bcrypt from "bcryptjs";
 
 export async function GET(req: NextRequest) {
@@ -105,7 +105,18 @@ export async function PATCH(req: NextRequest) {
     if (avatarUrl !== undefined) updates.avatar_url = avatarUrl.trim();
 
     // Update password in Auth and password_hash in profiles if provided
-    if (password && password.trim().length > 0) {
+    if (password !== undefined && String(password).length > 0) {
+      const pwCheck = validatePasswordStrength(password);
+      if (!pwCheck.valid) {
+        return NextResponse.json(
+          {
+            error:
+              pwCheck.error ||
+              "Password must be at least 8 characters and include uppercase, lowercase, a number, and a special character.",
+          },
+          { status: 400 }
+        );
+      }
       const { error: passError } = await supabase.auth.admin.updateUserById(user.id, {
         password: password,
       });

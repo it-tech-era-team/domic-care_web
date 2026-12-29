@@ -4,6 +4,8 @@ import React, { useState, useEffect, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import Navbar from "@/components/Navbar";
+import PasswordStrengthRules from "@/components/PasswordStrengthRules";
+import { validatePasswordStrength } from "@/lib/validation";
 import { supabase } from "@/lib/supabase";
 import { Lock, CheckCircle, ShieldAlert, ArrowRight, Loader2, Eye, EyeOff, Clock } from "lucide-react";
 
@@ -101,8 +103,12 @@ function ResetPasswordForm() {
     e.preventDefault();
     if (isSubmitting) return;
 
-    if (password.length < 6) {
-      setError("Password must be at least 6 characters long.");
+    const pwCheck = validatePasswordStrength(password);
+    if (!pwCheck.valid) {
+      setError(
+        pwCheck.error ||
+          "Password must be at least 8 characters and include uppercase, lowercase, a number, and a special character."
+      );
       return;
     }
 
@@ -219,7 +225,7 @@ function ResetPasswordForm() {
                     disabled={isSubmitting}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="At least 6 characters"
+                    placeholder="Strong password (8+ chars)"
                     className="w-full rounded-2xl border border-slate-200 bg-slate-50 pl-4 pr-11 py-3 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
                   />
                   <button
@@ -231,6 +237,7 @@ function ResetPasswordForm() {
                     {showPassword ? <EyeOff className="h-4.5 w-4.5" /> : <Eye className="h-4.5 w-4.5" />}
                   </button>
                 </div>
+                <PasswordStrengthRules password={password} />
               </div>
 
               <div className="space-y-1.5">

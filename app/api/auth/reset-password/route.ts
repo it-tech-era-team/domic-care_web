@@ -3,6 +3,7 @@ import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { verifyRequestSession } from "@/lib/supabase-auth";
 import { apiSuccess, apiError } from "@/lib/api-response";
 import { hashSecret, isOtpExpired } from "@/lib/password-reset-otp";
+import { validatePasswordStrength } from "@/lib/validation";
 import bcrypt from "bcryptjs";
 
 export async function POST(req: NextRequest) {
@@ -14,8 +15,14 @@ export async function POST(req: NextRequest) {
     const token = typeof body?.token === "string" ? body.token.trim() : "";
     const tokenHash = typeof body?.token_hash === "string" ? body.token_hash.trim() : "";
 
-    if (!password || password.length < 6) {
-      return apiError("VALIDATION_ERROR", "Password must be at least 6 characters long.", 400);
+    const pwCheck = validatePasswordStrength(password);
+    if (!pwCheck.valid) {
+      return apiError(
+        "WEAK_PASSWORD",
+        pwCheck.error ||
+          "Password must be at least 8 characters and include uppercase, lowercase, a number, and a special character.",
+        400
+      );
     }
 
     const supabaseServer = createServerSupabaseClient();

@@ -122,9 +122,9 @@ export default function FamilyPaymentsPage() {
     <div className="mx-auto max-w-6xl space-y-6 pb-12">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-black tracking-tight text-slate-900">Payments &amp; Approvals</h1>
+          <h1 className="text-2xl font-black tracking-tight text-slate-900">Payments</h1>
           <p className="text-sm font-medium text-slate-500">
-            View all paid bookings, download receipts, and approve caregiver job completion before payout release.{' '}
+            View all paid bookings, download receipts, and confirm completed care visits.{' '}
             <Link href="/how-payments-work" className="font-bold text-blue-600 hover:underline inline-flex items-center gap-1">
               <HelpCircle className="h-3.5 w-3.5" />
               How payments work
@@ -191,7 +191,7 @@ export default function FamilyPaymentsPage() {
                   className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700"
                 >
                   {busyId === item.bookingId ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="h-3.5 w-3.5" />}
-                  Approve &amp; Release Payment
+                  Mark as Complete
                 </button>
               </div>
             </div>

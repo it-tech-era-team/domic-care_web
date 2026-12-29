@@ -9,7 +9,7 @@ import {
   MessageSquare, UserCircle, Bell, ShieldCheck,
   ClipboardList, LogOut, Menu, X, Users, Globe,
   BarChart3, Store, FileText, Settings,
-  Mail, HelpCircle, Wallet, CreditCard
+  Mail, HelpCircle, Wallet, CreditCard, AlertTriangle
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -71,6 +71,7 @@ export default function Sidebar({ role }: SidebarProps) {
       { label: 'Caregivers', href: '/admin/caregivers', icon: Users },
       { label: 'Users', href: '/admin/users', icon: UserCircle },
       { label: 'Wallet', href: '/admin/wallet', icon: Wallet },
+      { label: 'Reported Issues', href: '/admin/issues', icon: AlertTriangle },
       { label: 'Profile Settings', href: '/admin/profile', icon: Settings },
     ],
   };

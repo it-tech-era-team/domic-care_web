@@ -8,11 +8,13 @@ import CaregiverBankDetailsForm from '@/components/CaregiverBankDetailsForm';
 import LanguageSettingsCard, { getActiveLanguage } from '@/components/LanguageSettingsCard';
 import DeleteAccountCard from '@/components/DeleteAccountCard';
 import InternationalPhoneInput from '@/components/InternationalPhoneInput';
+import PasswordStrengthRules from '@/components/PasswordStrengthRules';
 import {
   CAREGIVER_JOB_TITLE_PRESETS,
   CAREGIVER_LANGUAGE_OPTIONS,
   PREFERRED_HOURS_OPTIONS,
   isValidE164,
+  validatePasswordStrength,
   validateVerificationDocuments,
 } from '@/lib/validation';
 import AddressAutocompleteInput from '@/components/AddressAutocompleteInput';
@@ -114,8 +116,12 @@ export default function CaregiverProfilePage() {
         setAccountError('New password and confirm password do not match.');
         return;
       }
-      if (accountPassword.length < 6) {
-        setAccountError('Password must be at least 6 characters long.');
+      const pwCheck = validatePasswordStrength(accountPassword);
+      if (!pwCheck.valid) {
+        setAccountError(
+          pwCheck.error ||
+            'Password must be at least 8 characters and include uppercase, lowercase, a number, and a special character.'
+        );
         return;
       }
     }
@@ -129,8 +135,8 @@ export default function CaregiverProfilePage() {
       avatarUrl: accountAvatarUrl,
     };
 
-    if (accountPassword && accountPassword.trim().length >= 6) {
-      payload.password = accountPassword.trim();
+    if (accountPassword && accountPassword.trim().length > 0) {
+      payload.password = accountPassword;
     }
 
     const success = await updateUserProfile(payload);
@@ -1139,6 +1145,7 @@ export default function CaregiverProfilePage() {
                 </div>
 
               </div>
+              {accountPassword.length > 0 && <PasswordStrengthRules password={accountPassword} />}
               <p className="text-[11px] text-slate-400 font-medium italic">
                 Leave password fields empty if you only wish to update profile name, photo, or phone.
               </p>

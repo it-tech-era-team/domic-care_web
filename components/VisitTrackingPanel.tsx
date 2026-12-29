@@ -29,10 +29,18 @@ const STEPS = [
   { key: 'checked_out', label: 'Checked Out' },
 ] as const;
 
-function fmtTime(iso?: string | null): string {
+function fmtDateTime(iso?: string | null): string {
   if (!iso) return '';
   try {
-    return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    const datePart = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+    const timePart = d.toLocaleTimeString('en-US', {
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    });
+    return `${datePart} • ${timePart}`;
   } catch {
     return '';
   }
@@ -58,9 +66,12 @@ export default function VisitTrackingPanel({
     STEPS.findIndex((s) => s.key === visitStatus)
   );
 
+  const isDisputed =
+    booking.paymentStatus === 'disputed' || Boolean(booking.familyDisputeReason?.trim());
   const isConfirmedPaid = booking.status === 'accepted' && booking.paymentStatus === 'paid';
   const showTracker =
     isConfirmedPaid ||
+    isDisputed ||
     booking.status === 'awaiting_family_approval' ||
     (booking.status === 'completed' &&
       (visitStatus !== 'scheduled' || Boolean(booking.visitNotes) || (booking.lateMinutes || 0) > 0));
@@ -94,6 +105,10 @@ export default function VisitTrackingPanel({
 
   const handleFamilyDecision = async (action: 'approve_completion' | 'report_issue') => {
     setError('');
+    if (action === 'report_issue' && !feedbackNote.trim()) {
+      setError('Please describe the issue before submitting your report.');
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await fetch(`/api/bookings/${booking.id}`, {
@@ -161,29 +176,31 @@ export default function VisitTrackingPanel({
         )}
       </div>
 
-      {/* 4-Step Visual Progress */}
-      <div className="grid grid-cols-4 gap-1.5">
+      {/* 4-Step Visual Progress (Date + 12-hour AM/PM, zero truncation) */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         {STEPS.map((s, idx) => {
           const done = idx <= stepIndex;
           const timeStamp =
-            s.key === 'en_route'
-              ? fmtTime(booking.enRouteAt)
+            s.key === 'scheduled'
+              ? fmtDateTime(booking.startDate)
+              : s.key === 'en_route'
+              ? fmtDateTime(booking.enRouteAt)
               : s.key === 'checked_in'
-              ? fmtTime(booking.checkedInAt)
+              ? fmtDateTime(booking.checkedInAt)
               : s.key === 'checked_out'
-              ? fmtTime(booking.checkedOutAt)
+              ? fmtDateTime(booking.checkedOutAt)
               : '';
           return (
             <div
               key={s.key}
-              className={`rounded-xl border px-2 py-1.5 text-center ${
+              className={`rounded-xl border px-2.5 py-2 text-left ${
                 done
                   ? 'border-blue-300 bg-blue-50 text-blue-900'
                   : 'border-slate-200 bg-white text-slate-400'
               }`}
             >
-              <div className="text-[10px] font-extrabold truncate">{s.label}</div>
-              {timeStamp && <div className="text-[9px] font-semibold text-blue-700">{timeStamp}</div>}
+              <div className="text-[10.5px] font-extrabold break-words">{s.label}</div>
+              {timeStamp && <div className="text-[9.5px] font-semibold text-blue-700 mt-0.5 break-words">{timeStamp}</div>}
             </div>
           );
         })}
@@ -304,8 +321,37 @@ export default function VisitTrackingPanel({
         </div>
       )}
 
-      {/* Family Completion Rating + Like / Dislike + Issue Report */}
-      {role === 'user' && booking.status === 'awaiting_family_approval' && (
+      {/* Locked Reported Issue / Admin Review Banner */}
+      {isDisputed && (
+        <div className="rounded-xl border border-rose-300 bg-rose-50 p-3 space-y-1.5 text-rose-900">
+          <div className="flex items-center gap-1.5 text-[11.5px] font-black">
+            <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" />
+            <span>
+              {booking.disputeResolvedAt
+                ? 'Reported Issue Resolved by Admin'
+                : 'Issue Reported — Under Admin Review'}
+            </span>
+          </div>
+          {booking.familyDisputeReason && (
+            <p className="text-[11.5px] text-rose-800 whitespace-normal break-words">
+              <strong>Reported Reason:</strong> {booking.familyDisputeReason}
+            </p>
+          )}
+          {booking.disputeResolutionNote && (
+            <p className="text-[11px] text-slate-700 bg-white/80 rounded-lg px-2.5 py-1.5 border border-rose-200 whitespace-normal break-words">
+              <strong>Admin Resolution:</strong> {booking.disputeResolutionNote}
+            </p>
+          )}
+          {!booking.disputeResolvedAt && (
+            <p className="text-[10.5px] font-semibold text-rose-700">
+              Our support admin team is reviewing this case and will handle the final payout or refund decision.
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Family Completion Rating + Like / Dislike + Issue Report (Hidden once disputed) */}
+      {role === 'user' && booking.status === 'awaiting_family_approval' && !isDisputed && (
         <div className="rounded-xl border border-blue-200 bg-white p-3 space-y-2.5">
           <div className="text-[11px] font-black text-slate-900">
             Review Visit &amp; Confirm Completion
@@ -365,8 +411,8 @@ export default function VisitTrackingPanel({
             onChange={(e) => setFeedbackNote(e.target.value)}
             placeholder={
               thumbs === 'dislike'
-                ? 'Describe the issue (flags 10% caregiver penalty for review)...'
-                : 'Optional feedback comment...'
+                ? 'Describe the issue for Admin review...'
+                : 'Optional feedback comment (required if reporting an issue)...'
             }
             className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
           />
@@ -379,7 +425,7 @@ export default function VisitTrackingPanel({
               className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-extrabold text-white hover:bg-emerald-700 disabled:opacity-60 cursor-pointer"
             >
               {submitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
-              Approve Completion
+              Mark as Complete
             </button>
             <button
               type="button"
@@ -388,7 +434,7 @@ export default function VisitTrackingPanel({
               className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2 text-xs font-extrabold text-rose-700 hover:bg-rose-100 disabled:opacity-60 cursor-pointer"
             >
               <AlertTriangle className="h-3.5 w-3.5" />
-              Report Issue &amp; Hold Payment
+              Report Issue
             </button>
           </div>
         </div>
