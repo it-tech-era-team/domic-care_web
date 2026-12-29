@@ -47,6 +47,7 @@ export async function POST(req: NextRequest) {
         ...(authUserRes.user.user_metadata || {}),
         role,
         role_confirmed: true,
+        onboarding_pending: false,
       },
     });
 

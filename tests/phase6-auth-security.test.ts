@@ -100,4 +100,28 @@ describe("Phase 6 Step 1: Strong Password Enforcement & Deleted Account Login Sa
     assert.ok(supabaseAuth.includes("avatar_url, address"));
     assert.ok(supabaseAuth.includes('address: profile.address || ""'));
   });
+
+  it("persists pending_role on abandoned /choose-role and releases deleted Google identities without banning", () => {
+    const googleAuth = fs.readFileSync(path.join(process.cwd(), "lib/google-auth.ts"), "utf8");
+    const callbackRoute = fs.readFileSync(
+      path.join(process.cwd(), "app/api/auth/callback/route.ts"),
+      "utf8"
+    );
+    const deleteRoute = fs.readFileSync(
+      path.join(process.cwd(), "app/api/account/delete/route.ts"),
+      "utf8"
+    );
+    const mobileGoogleRoute = fs.readFileSync(
+      path.join(process.cwd(), "app/api/auth/google/mobile/route.ts"),
+      "utf8"
+    );
+
+    assert.ok(googleAuth.includes("markPendingRoleSelection"));
+    assert.ok(googleAuth.includes("isPendingRoleSelection"));
+    assert.ok(callbackRoute.includes("await markPendingRoleSelection(data.user)"));
+    assert.ok(deleteRoute.includes("release_deleted_auth_identities"));
+    assert.ok(!deleteRoute.includes('ban_duration: "876000h"'));
+    assert.ok(mobileGoogleRoute.includes("isPendingRoleSelection"));
+    assert.ok(mobileGoogleRoute.includes('rawErr.includes("banned")'));
+  });
 });

@@ -71,8 +71,20 @@ export default function AdminReportedIssuesPage() {
   const [resolvedCount, setResolvedCount] = useState(0);
   const [tab, setTab] = useState<'open' | 'resolved' | 'all'>('open');
   const [notesByBooking, setNotesByBooking] = useState<Record<string, string>>({});
+  const [penaltyPctByBooking, setPenaltyPctByBooking] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const getCustomPenaltyPreview = (item: AdminIssueItem) => {
+    const raw = penaltyPctByBooking[item.bookingId];
+    const defaultPct = Number(((item.penaltyBps || 1000) / 100).toFixed(2));
+    const parsed = raw !== undefined && raw.trim() !== '' ? Number(raw) : defaultPct;
+    const pct = Number.isFinite(parsed) ? Math.min(100, Math.max(0, parsed)) : defaultPct;
+    const bps = Math.round(pct * 100);
+    const penaltyCents = Math.round((item.grossCents * bps) / 10000);
+    const netAfterCents = Math.max(0, item.baseNetCents - penaltyCents);
+    return { pct, bps, penaltyCents, netAfterCents, pctLabel: Number(pct.toFixed(2)).toString() };
+  };
 
   const loadIssues = async () => {
     setLoading(true);
@@ -101,8 +113,9 @@ export default function AdminReportedIssuesPage() {
     item: AdminIssueItem,
     action: 'apply_penalty_and_release' | 'waive_and_release'
   ) => {
+    const preview = getCustomPenaltyPreview(item);
     const confirmLabels: Record<typeof action, string> = {
-      apply_penalty_and_release: `Apply ${(item.penaltyBps / 100).toFixed(0)}% penalty (${formatCurrency(item.penaltyAmountCents / 100)}) and release ${formatCurrency(item.penalizedNetCents / 100)} to ${item.caregiverName}?`,
+      apply_penalty_and_release: `Apply ${preview.pctLabel}% penalty (${formatCurrency(preview.penaltyCents / 100)}) and release ${formatCurrency(preview.netAfterCents / 100)} to ${item.caregiverName}?`,
       waive_and_release: `Waive penalty and release full payout (${formatCurrency(item.baseNetCents / 100)}) to ${item.caregiverName}?`,
     };
     if (!window.confirm(confirmLabels[action])) return;
@@ -115,6 +128,7 @@ export default function AdminReportedIssuesPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action,
+          penaltyPercent: action === 'apply_penalty_and_release' ? preview.pct : 0,
           note: (notesByBooking[item.bookingId] || '').trim(),
         }),
       });
@@ -319,67 +333,139 @@ export default function AdminReportedIssuesPage() {
                 </div>
               </div>
 
-              {/* Payout Breakdown Preview */}
-              <div className="rounded-2xl border border-blue-100 bg-blue-50/50 p-3.5 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                <div>
-                  <div className="text-[10px] font-bold uppercase text-slate-500">Full Net Payout</div>
-                  <div className="font-black text-slate-900">{formatCurrency(item.baseNetCents / 100)}</div>
-                </div>
-                <div>
-                  <div className="text-[10px] font-bold uppercase text-rose-600">
-                    Penalty ({(item.penaltyBps / 100).toFixed(0)}%)
+              {/* Payout Breakdown Preview (live-synced with custom penalty %) */}
+              {(() => {
+                const live = item.isOpen
+                  ? getCustomPenaltyPreview(item)
+                  : {
+                      pct: item.penaltyBps / 100,
+                      pctLabel: Number((item.penaltyBps / 100).toFixed(2)).toString(),
+                      penaltyCents: item.penaltyAmountCents,
+                      netAfterCents: item.penalizedNetCents,
+                    };
+                return (
+                  <div className="rounded-2xl border border-blue-100 bg-blue-50/50 p-3.5 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                    <div>
+                      <div className="text-[10px] font-bold uppercase text-slate-500">Full Net Payout</div>
+                      <div className="font-black text-slate-900">{formatCurrency(item.baseNetCents / 100)}</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] font-bold uppercase text-rose-600">
+                        Penalty ({live.pctLabel}%)
+                      </div>
+                      <div className="font-black text-rose-700">-{formatCurrency(live.penaltyCents / 100)}</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] font-bold uppercase text-emerald-700">Net After Penalty</div>
+                      <div className="font-black text-emerald-800">{formatCurrency(live.netAfterCents / 100)}</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] font-bold uppercase text-slate-500">Payment State</div>
+                      <div className="font-extrabold text-slate-800 capitalize">{item.paymentStatus.replace(/_/g, ' ')}</div>
+                    </div>
                   </div>
-                  <div className="font-black text-rose-700">-{formatCurrency(item.penaltyAmountCents / 100)}</div>
-                </div>
-                <div>
-                  <div className="text-[10px] font-bold uppercase text-emerald-700">Net After Penalty</div>
-                  <div className="font-black text-emerald-800">{formatCurrency(item.penalizedNetCents / 100)}</div>
-                </div>
-                <div>
-                  <div className="text-[10px] font-bold uppercase text-slate-500">Payment State</div>
-                  <div className="font-extrabold text-slate-800 capitalize">{item.paymentStatus.replace(/_/g, ' ')}</div>
-                </div>
-              </div>
+                );
+              })()}
 
               {/* Admin Action Panel OR Resolution Record */}
-              {item.isOpen ? (
-                <div className="space-y-3 pt-1">
-                  <input
-                    type="text"
-                    value={notesByBooking[item.bookingId] || ''}
-                    onChange={(e) =>
-                      setNotesByBooking((prev) => ({ ...prev, [item.bookingId]: e.target.value }))
-                    }
-                    placeholder="Optional admin resolution note (shared with Family & Caregiver)..."
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
-                  />
-                  <div className="flex flex-wrap gap-2.5">
-                    <button
-                      type="button"
-                      disabled={busyId === item.bookingId}
-                      onClick={() => handleResolve(item, 'apply_penalty_and_release')}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 px-4 py-2.5 text-xs font-extrabold text-white cursor-pointer disabled:opacity-60"
-                    >
-                      {busyId === item.bookingId ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <AlertTriangle className="h-3.5 w-3.5" />
-                      )}
-                      Apply {(item.penaltyBps / 100).toFixed(0)}% Penalty &amp; Release ({formatCurrency(item.penalizedNetCents / 100)})
-                    </button>
+              {item.isOpen ? (() => {
+                const live = getCustomPenaltyPreview(item);
+                const inputVal =
+                  penaltyPctByBooking[item.bookingId] ??
+                  Number(((item.penaltyBps || 1000) / 100).toFixed(2)).toString();
+                return (
+                  <div className="space-y-3 pt-1">
+                    {/* Custom Penalty % Control */}
+                    <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-3 flex flex-wrap items-center justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="text-[11px] font-black text-amber-950">
+                          Custom Penalty % (Case-Specific)
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {[5, 10, 15, 20, 25].map((preset) => (
+                            <button
+                              key={preset}
+                              type="button"
+                              onClick={() =>
+                                setPenaltyPctByBooking((prev) => ({
+                                  ...prev,
+                                  [item.bookingId]: String(preset),
+                                }))
+                              }
+                              className={`rounded-lg px-2.5 py-1 text-[11px] font-extrabold border cursor-pointer transition-all ${
+                                Math.abs(live.pct - preset) < 0.01
+                                  ? 'bg-amber-600 text-white border-amber-600'
+                                  : 'bg-white text-slate-700 border-amber-200 hover:bg-amber-100'
+                              }`}
+                            >
+                              {preset}%
+                            </button>
+                          ))}
+                        </div>
+                      </div>
 
-                    <button
-                      type="button"
-                      disabled={busyId === item.bookingId}
-                      onClick={() => handleResolve(item, 'waive_and_release')}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-4 py-2.5 text-xs font-extrabold text-white cursor-pointer disabled:opacity-60"
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      Waive Penalty &amp; Release Full ({formatCurrency(item.baseNetCents / 100)})
-                    </button>
+                      <div className="flex items-center gap-2">
+                        <label
+                          htmlFor={`penalty-${item.bookingId}`}
+                          className="text-[11px] font-bold text-slate-700"
+                        >
+                          Custom %:
+                        </label>
+                        <input
+                          id={`penalty-${item.bookingId}`}
+                          type="number"
+                          min={0}
+                          max={100}
+                          step={0.5}
+                          value={inputVal}
+                          onChange={(e) =>
+                            setPenaltyPctByBooking((prev) => ({
+                              ...prev,
+                              [item.bookingId]: e.target.value,
+                            }))
+                          }
+                          className="w-20 rounded-xl border border-amber-300 bg-white px-2.5 py-1.5 text-xs font-black text-slate-900 focus:border-amber-600 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <input
+                      type="text"
+                      value={notesByBooking[item.bookingId] || ''}
+                      onChange={(e) =>
+                        setNotesByBooking((prev) => ({ ...prev, [item.bookingId]: e.target.value }))
+                      }
+                      placeholder="Optional admin resolution note (shared with Family & Caregiver)..."
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
+                    />
+                    <div className="flex flex-wrap gap-2.5">
+                      <button
+                        type="button"
+                        disabled={busyId === item.bookingId}
+                        onClick={() => handleResolve(item, 'apply_penalty_and_release')}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 px-4 py-2.5 text-xs font-extrabold text-white cursor-pointer disabled:opacity-60"
+                      >
+                        {busyId === item.bookingId ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <AlertTriangle className="h-3.5 w-3.5" />
+                        )}
+                        Apply {live.pctLabel}% Penalty &amp; Release ({formatCurrency(live.netAfterCents / 100)})
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={busyId === item.bookingId}
+                        onClick={() => handleResolve(item, 'waive_and_release')}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-4 py-2.5 text-xs font-extrabold text-white cursor-pointer disabled:opacity-60"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Waive Penalty &amp; Release Full ({formatCurrency(item.baseNetCents / 100)})
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ) : (
+                );
+              })() : (
                 <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-900 space-y-1">
                   <div className="font-black flex items-center gap-1.5">
                     <CheckCircle2 className="h-4 w-4 text-emerald-600" />

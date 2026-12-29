@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { createClient } from "@supabase/supabase-js";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
@@ -138,23 +139,38 @@ export async function POST(req: NextRequest) {
         .eq("id", user.id);
     }
 
-    // 6. Permanently revoke Supabase Auth access
+    // 6. Permanently revoke Supabase Auth access & release OAuth identities so user can cleanly re-signup later
     const hasHistoricalBookings = Boolean(anyBookings && anyBookings.length > 0);
+    const tombstoneAuthUser = async () => {
+      const randomPassword = crypto.randomBytes(32).toString("hex");
+      await supabaseServer.auth.admin.updateUserById(user.id, {
+        email: anonymized.email,
+        password: randomPassword,
+        email_confirm: true,
+        ban_duration: "none",
+        user_metadata: {
+          is_deleted: true,
+          role_confirmed: false,
+        },
+      });
+      const { error: unlinkErr } = await supabaseServer.rpc(
+        "release_deleted_auth_identities",
+        { p_user_id: user.id }
+      );
+      if (unlinkErr) {
+        console.warn("[POST /api/account/delete] release_deleted_auth_identities warning:", unlinkErr);
+      }
+    };
+
     try {
       if (!hasHistoricalBookings) {
         const { error: deleteAuthErr } = await supabaseServer.auth.admin.deleteUser(user.id);
         if (deleteAuthErr) {
           console.warn("[POST /api/account/delete] Hard auth delete fallback to tombstone:", deleteAuthErr);
-          await supabaseServer.auth.admin.updateUserById(user.id, {
-            email: anonymized.email,
-            ban_duration: "876000h",
-          });
+          await tombstoneAuthUser();
         }
       } else {
-        await supabaseServer.auth.admin.updateUserById(user.id, {
-          email: anonymized.email,
-          ban_duration: "876000h",
-        });
+        await tombstoneAuthUser();
       }
     } catch (authErr) {
       console.warn("[POST /api/account/delete] Supabase auth revoke warning:", authErr);

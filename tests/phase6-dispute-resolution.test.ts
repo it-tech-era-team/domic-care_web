@@ -72,4 +72,21 @@ describe("Phase 6 Step 3: Reported Issue Lock & Admin Dispute Resolution Contrac
     assert.ok(cgBookings.includes("VisitTrackingPanel"));
     assert.ok(!cgBookings.includes("Mark Completed"));
   });
+
+  it("supports custom per-case penaltyPercent (0-100%) on Admin Issues UI and resolution API", () => {
+    const issuesPage = fs.readFileSync(
+      path.join(process.cwd(), "app/admin/issues/page.tsx"),
+      "utf8"
+    );
+    const resolveRoute = fs.readFileSync(
+      path.join(process.cwd(), "app/api/admin/issues/[id]/resolve/route.ts"),
+      "utf8"
+    );
+
+    assert.ok(issuesPage.includes("penaltyPercent:"));
+    assert.ok(issuesPage.includes("Custom Penalty %"));
+    assert.ok(resolveRoute.includes("body?.penaltyPercent"));
+    assert.ok(resolveRoute.includes("customPenaltyBps = Math.round(pct * 100)"));
+    assert.ok(resolveRoute.includes("calculatePenaltyCents(grossCents, effectivePenaltyBps)"));
+  });
 });

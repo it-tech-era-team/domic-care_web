@@ -90,9 +90,51 @@ export async function findExistingProfileByUserOrEmail(userId: string, email?: s
 
 export function isBrandNewAuthUser(authUser: User): boolean {
   if (authUser.user_metadata?.role_confirmed === true) return false;
+  if (authUser.user_metadata?.onboarding_pending === true) return true;
   if (!authUser.created_at) return false;
   const createdMs = new Date(authUser.created_at).getTime();
   return Date.now() - createdMs < 60 * 1000;
+}
+
+export function isPendingRoleSelection(
+  authUser: User,
+  existingProfile?: { account_status?: string | null; password_hash?: string | null } | null
+): boolean {
+  if (authUser.user_metadata?.role_confirmed === true) return false;
+  if (existingProfile?.password_hash) return false;
+  return (
+    authUser.user_metadata?.onboarding_pending === true ||
+    existingProfile?.account_status === "pending_role"
+  );
+}
+
+/**
+ * Persists an explicit pending-role marker when redirecting a new Google OAuth user to /choose-role.
+ * Guarantees that abandoning /choose-role NEVER auto-logs the user in as a default Family account later.
+ */
+export async function markPendingRoleSelection(authUser: User) {
+  try {
+    const supabaseAdmin = createServerSupabaseClient();
+    const metadata = authUser.user_metadata || {};
+    await supabaseAdmin.auth.admin.updateUserById(authUser.id, {
+      user_metadata: {
+        ...metadata,
+        role_confirmed: false,
+        onboarding_pending: true,
+      },
+    });
+
+    await supabaseAdmin
+      .from("profiles")
+      .update({
+        account_status: "pending_role",
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", authUser.id)
+      .is("password_hash", null);
+  } catch (err) {
+    console.warn("[markPendingRoleSelection] Warning:", err);
+  }
 }
 
 export async function cleanupOrphanAuthUserIfNew(authUser: User) {
@@ -137,7 +179,9 @@ export async function verifyGoogleIdTokenInfo(idToken: string): Promise<Verified
       process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID,
       "234009342912-dfat0ulsf3aoigmldd72bbfh3qhf3hfk.apps.googleusercontent.com",
     ].filter(Boolean);
-    if (allowedAuds.length > 0 && payload.aud && !allowedAuds.includes(payload.aud)) {
+    const audStr = typeof payload.aud === "string" ? payload.aud : "";
+    const isDomicCareProjectAud = audStr.startsWith("234009342912-") && audStr.endsWith(".apps.googleusercontent.com");
+    if (allowedAuds.length > 0 && audStr && !allowedAuds.includes(audStr) && !isDomicCareProjectAud) {
       return null;
     }
 
@@ -239,6 +283,9 @@ export async function ensureProfileForOAuthUser(
     if (forceRoleUpdate && existingProfile.role !== resolvedRole) {
       updates.role = resolvedRole;
     }
+    if (forceRoleUpdate && existingProfile.account_status !== "active") {
+      updates.account_status = "active";
+    }
     if (passwordHash && !existingProfile.password_hash) {
       updates.password_hash = passwordHash;
     }
@@ -271,6 +318,7 @@ export async function ensureProfileForOAuthUser(
         ...metadata,
         role: resolvedRole,
         role_confirmed: true,
+        onboarding_pending: false,
       },
     });
   }

@@ -4,6 +4,7 @@ import { createServerSupabaseClient } from "@/lib/supabase-server";
 import {
   findExistingProfileByUserOrEmail,
   isBrandNewAuthUser,
+  isPendingRoleSelection,
   cleanupOrphanAuthUserIfNew,
   ensureProfileForOAuthUser,
   verifyGoogleIdTokenInfo,
@@ -139,6 +140,18 @@ export async function POST(req: NextRequest) {
     }
 
     if (error || !data?.session || !data?.user) {
+      const rawErr = (error?.message || "").toLowerCase();
+      if (rawErr.includes("banned")) {
+        return NextResponse.json(
+          {
+            error:
+              authMode === "login"
+                ? "No account found with this email. Please sign up first."
+                : "Could not complete Google sign-up for this previously deleted account. Please try again.",
+          },
+          { status: authMode === "login" ? 404 : 400 }
+        );
+      }
       return NextResponse.json(
         { error: error?.message || "Failed to authenticate Google token with Supabase." },
         { status: 401 }
@@ -148,8 +161,12 @@ export async function POST(req: NextRequest) {
     const existing = await findExistingProfileByUserOrEmail(data.user.id, data.user.email);
     const isDeletedProfile = existing?.is_deleted === true || existing?.account_status === "deleted";
     // Note: Supabase's on_auth_user_created DB trigger inserts a public.profiles row immediately on first OAuth sign-in,
-    // so we must check isBrandNewAuthUser(data.user) to distinguish brand-new Google users from existing accounts.
-    const isNewUser = !existing || isDeletedProfile || isBrandNewAuthUser(data.user);
+    // so we must check isBrandNewAuthUser / isPendingRoleSelection to distinguish incomplete signups from active accounts.
+    const isNewUser =
+      !existing ||
+      isDeletedProfile ||
+      isBrandNewAuthUser(data.user) ||
+      isPendingRoleSelection(data.user, existing);
 
     if (authMode === "login" && isNewUser) {
       if (!isDeletedProfile) {

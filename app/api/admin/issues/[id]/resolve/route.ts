@@ -26,6 +26,29 @@ export async function POST(
     const note =
       typeof body?.note === "string" ? body.note.trim().slice(0, 1000) : "";
 
+    let customPenaltyBps: number | null = null;
+    if (body?.penaltyPercent !== undefined && body?.penaltyPercent !== null && body?.penaltyPercent !== "") {
+      const pct = Number(body.penaltyPercent);
+      if (!Number.isFinite(pct) || pct < 0 || pct > 100) {
+        return apiError(
+          "VALIDATION_ERROR",
+          "Custom penalty percentage must be a number between 0 and 100.",
+          400
+        );
+      }
+      customPenaltyBps = Math.round(pct * 100);
+    } else if (body?.penaltyBps !== undefined && body?.penaltyBps !== null) {
+      const bps = Number(body.penaltyBps);
+      if (!Number.isFinite(bps) || bps < 0 || bps > 10000) {
+        return apiError(
+          "VALIDATION_ERROR",
+          "Custom penalty basis points must be between 0 and 10000.",
+          400
+        );
+      }
+      customPenaltyBps = Math.round(bps);
+    }
+
     if (
       !["apply_penalty_and_release", "waive_and_release"].includes(
         action
@@ -62,18 +85,22 @@ export async function POST(
     const nowIso = new Date().toISOString();
     const policy = await getWalletPolicy();
     const grossCents = Math.round(Number(booking.total_amount || 0) * 100);
-    const effectivePenaltyBps =
+    const defaultPenaltyBps =
       Number(booking.penalty_bps || 0) > 0 ? Number(booking.penalty_bps) : policy.penalty_bps;
+    const effectivePenaltyBps = customPenaltyBps !== null ? customPenaltyBps : defaultPenaltyBps;
+    const pctDisplay = Number((effectivePenaltyBps / 100).toFixed(2)).toString();
 
     if (action === "apply_penalty_and_release") {
       const penaltyCents =
-        Number(booking.penalty_amount_cents || 0) > 0
+        customPenaltyBps !== null
+          ? calculatePenaltyCents(grossCents, effectivePenaltyBps)
+          : Number(booking.penalty_amount_cents || 0) > 0
           ? Number(booking.penalty_amount_cents)
           : calculatePenaltyCents(grossCents, effectivePenaltyBps);
       const penaltyReason =
         note ||
         booking.penalty_reason ||
-        `Admin applied ${(effectivePenaltyBps / 100).toFixed(0)}% penalty after issue review.`;
+        `Admin applied ${pctDisplay}% penalty after issue review.`;
 
       const { error: updErr } = await supabase
         .from("bookings")
@@ -82,7 +109,7 @@ export async function POST(
           payment_status: "paid",
           penalty_bps: effectivePenaltyBps,
           penalty_amount_cents: penaltyCents,
-          penalty_status: "applied",
+          penalty_status: penaltyCents > 0 ? "applied" : "waived",
           penalty_reason: penaltyReason,
           dispute_resolved_at: nowIso,
           dispute_resolved_by: user.id,
@@ -113,14 +140,14 @@ export async function POST(
         {
           user_id: booking.user_id,
           title: "Reported Issue Resolved",
-          message: `Admin reviewed your reported issue and applied a ${(effectivePenaltyBps / 100).toFixed(0)}% penalty (€${(penaltyCents / 100).toFixed(2)}) before releasing the remaining caregiver payout.${note ? ` Note: ${note}` : ""}`,
+          message: `Admin reviewed your reported issue and applied a ${pctDisplay}% penalty (€${(penaltyCents / 100).toFixed(2)}) before releasing the remaining caregiver payout.${note ? ` Note: ${note}` : ""}`,
           type: "booking_update",
           is_read: false,
         },
         {
           user_id: booking.caregiver_id,
           title: "Dispute Resolved — Penalty Applied",
-          message: `Admin applied a ${(effectivePenaltyBps / 100).toFixed(0)}% penalty (€${(penaltyCents / 100).toFixed(2)}) on booking #${bookingId.slice(0, 8)} and released your adjusted payout.${note ? ` Note: ${note}` : ""}`,
+          message: `Admin applied a ${pctDisplay}% penalty (€${(penaltyCents / 100).toFixed(2)}) on booking #${bookingId.slice(0, 8)} and released your adjusted payout.${note ? ` Note: ${note}` : ""}`,
           type: "booking_update",
           is_read: false,
         },
@@ -130,12 +157,13 @@ export async function POST(
         admin_id: user.id,
         action: "resolve_dispute_apply_penalty",
         target_id: bookingId,
-        details: `Applied €${(penaltyCents / 100).toFixed(2)} penalty (${(effectivePenaltyBps / 100).toFixed(0)}%) and released payout. ${note}`,
+        details: `Applied €${(penaltyCents / 100).toFixed(2)} penalty (${pctDisplay}%) and released payout. ${note}`,
       });
 
       return NextResponse.json({
         success: true,
         action,
+        penaltyBps: effectivePenaltyBps,
         penaltyAmountCents: penaltyCents,
         transferResult,
       });

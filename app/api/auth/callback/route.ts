@@ -5,6 +5,8 @@ import {
   ensureProfileForOAuthUser,
   findExistingProfileByUserOrEmail,
   isBrandNewAuthUser,
+  isPendingRoleSelection,
+  markPendingRoleSelection,
   getDashboardPathForRole,
   getPublicOrigin,
   getCookieDomain,
@@ -56,10 +58,17 @@ export async function GET(req: NextRequest) {
     const hasExplicitRole = rawPreferredRole === "caregiver" || rawPreferredRole === "user";
     const preferredRole: "user" | "caregiver" = rawPreferredRole === "caregiver" ? "caregiver" : "user";
     const existingProfile = await findExistingProfileByUserOrEmail(data.user.id, data.user.email);
-    const isNewUser = !existingProfile || isBrandNewAuthUser(data.user);
+    const isDeletedProfile =
+      existingProfile?.is_deleted === true || existingProfile?.account_status === "deleted";
+    const isNewUser =
+      !existingProfile ||
+      isDeletedProfile ||
+      isBrandNewAuthUser(data.user) ||
+      isPendingRoleSelection(data.user, existingProfile);
 
-    // Case 1: Brand-new Google user coming from /login OR /get-started without an explicit role -> let them pick Family or Caregiver
+    // Case 1: Brand-new OR abandoned /choose-role Google user without an explicit role -> let them pick Family or Caregiver
     if (isNewUser && (mode === "login" || !hasExplicitRole)) {
+      await markPendingRoleSelection(data.user);
       const metadata = data.user.user_metadata || {};
       const pendingPayload = JSON.stringify({
         userId: data.user.id,
