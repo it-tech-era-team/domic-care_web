@@ -45,7 +45,7 @@ export async function PATCH(req: NextRequest) {
     }
 
     const body = await req.json().catch(() => ({}));
-    const { fullName, email, phone, avatarUrl, password } = body;
+    const { fullName, email, phone, avatarUrl, password, address } = body;
 
     // Reject email modification attempts
     if (email !== undefined && email.trim().toLowerCase() !== user.email.toLowerCase()) {
@@ -103,6 +103,9 @@ export async function PATCH(req: NextRequest) {
     if (fullName !== undefined) updates.full_name = fullName.trim();
     if (normalizedPhone !== undefined) updates.phone = normalizedPhone;
     if (avatarUrl !== undefined) updates.avatar_url = avatarUrl.trim();
+    if (address !== undefined) {
+      updates.address = typeof address === "string" ? address.trim().slice(0, 500) : "";
+    }
 
     // Update password in Auth and password_hash in profiles if provided
     if (password !== undefined && String(password).length > 0) {
@@ -150,6 +153,7 @@ export async function PATCH(req: NextRequest) {
         fullName: updatedProfile.full_name,
         phone: updatedProfile.phone || "",
         avatarUrl: updatedProfile.avatar_url || "",
+        address: updatedProfile.address || "",
       }
     });
   } catch (err) {

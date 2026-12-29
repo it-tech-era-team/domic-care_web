@@ -84,4 +84,20 @@ describe("Phase 6 Step 1: Strong Password Enforcement & Deleted Account Login Sa
     assert.ok(googleRoute.includes('rawRole === "caregiver" || rawRole === "user" ? rawRole : undefined'));
     assert.ok(callbackRoute.includes('if (isNewUser && (mode === "login" || !hasExplicitRole))'));
   });
+
+  it("persists and returns profiles.address in PATCH /api/auth/me and verifyRequestSessionDetails", () => {
+    const meRoute = fs.readFileSync(
+      path.join(process.cwd(), "app/api/auth/me/route.ts"),
+      "utf8"
+    );
+    const supabaseAuth = fs.readFileSync(
+      path.join(process.cwd(), "lib/supabase-auth.ts"),
+      "utf8"
+    );
+
+    assert.ok(meRoute.includes("updates.address ="));
+    assert.ok(meRoute.includes('address: updatedProfile.address || ""'));
+    assert.ok(supabaseAuth.includes("avatar_url, address"));
+    assert.ok(supabaseAuth.includes('address: profile.address || ""'));
+  });
 });

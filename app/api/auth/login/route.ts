@@ -18,7 +18,7 @@ export async function POST(req: NextRequest) {
     // Retrieve active (non-deleted) profile from the database to check bcrypt password_hash
     const { data: profile, error: profileErr } = await supabaseServer
       .from("profiles")
-      .select("id, role, full_name, password_hash, phone, avatar_url, is_deleted")
+      .select("id, role, full_name, password_hash, phone, avatar_url, address, is_deleted")
       .ilike("email", rawEmail)
       .eq("is_deleted", false)
       .maybeSingle();
@@ -109,6 +109,7 @@ export async function POST(req: NextRequest) {
         role,
         phone: profile?.phone || "",
         avatarUrl: profile?.avatar_url || "",
+        address: profile?.address || "",
       },
     });
 

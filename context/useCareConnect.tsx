@@ -12,6 +12,7 @@ export interface UserProfile {
   email: string;
   phone: string;
   avatarUrl: string;
+  address?: string;
   role: Role;
 }
 
@@ -715,6 +716,7 @@ export const CareConnectProvider: React.FC<{ children: React.ReactNode }> = ({ c
           email: data.user.email,
           phone: data.user.phone || '',
           avatarUrl: data.user.avatarUrl || '',
+          address: data.user.address || '',
           role: data.user.role,
         };
         setCurrentUserState(loggedInUser);

@@ -17,6 +17,7 @@ export type SessionUser = {
   fullName: string;
   phone: string;
   avatarUrl: string;
+  address: string;
 };
 
 export interface VerifySessionResult {
@@ -220,10 +221,10 @@ export async function verifyRequestSessionDetails(
       return { user: null };
     }
 
-    // Read profile to get role, full name, phone, avatar url
+    // Read profile to get role, full name, phone, avatar url, address
     const { data: profile } = await supabase
       .from("profiles")
-      .select("id, full_name, email, role, phone, avatar_url")
+      .select("id, full_name, email, role, phone, avatar_url, address")
       .eq("id", authUser.id)
       .single();
 
@@ -238,6 +239,7 @@ export async function verifyRequestSessionDetails(
       fullName: profile.full_name,
       phone: profile.phone || "",
       avatarUrl: profile.avatar_url || "",
+      address: profile.address || "",
     };
 
     if (newRefreshedTokens) {
