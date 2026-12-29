@@ -7,6 +7,7 @@ import {
   syncCaregiverStripePayouts,
   deriveEffectiveEarningStatus,
   computeSettledCaregiverIds,
+  computeReconciledCaregiverNetCents,
 } from "@/lib/wallet-service";
 
 export const dynamic = "force-dynamic";
@@ -52,7 +53,7 @@ export async function GET(
       supabase.rpc("get_caregiver_wallet_summary", { p_caregiver_id: caregiverId }),
       supabase
         .from("caregiver_earnings")
-        .select("*, bookings ( id, start_date, status, payment_status, transfer_id, family_approved_at, services ( name ), profiles!bookings_user_id_fkey ( full_name ) )")
+        .select("*, bookings ( id, start_date, status, payment_status, transfer_id, family_approved_at, penalty_status, penalty_amount_cents, services ( name ), profiles!bookings_user_id_fkey ( full_name ) )")
         .eq("caregiver_id", caregiverId)
         .order("created_at", { ascending: false }),
       supabase.from("stripe_transfers").select("*").eq("caregiver_id", caregiverId).order("created_at", { ascending: false }),
@@ -74,16 +75,17 @@ export async function GET(
     const settledCaregiverIds = computeSettledCaregiverIds(transfers, payouts);
 
     const enrichedEarnings = (earnings || []).map((e: any) => {
-      const reconciledNetCents =
-        e.fee_bearer === "platform"
-          ? Math.max(0, (e.gross_amount_cents || 0) - (e.platform_fee_cents || 0))
-          : Math.max(0, (e.gross_amount_cents || 0) - (e.platform_fee_cents || 0) - (e.stripe_fee_cents || 0));
+      const bookingRow = Array.isArray(e.bookings) ? e.bookings[0] : e.bookings;
+      const reconciled = computeReconciledCaregiverNetCents(e, bookingRow);
       return {
         ...e,
-        net_amount_cents: reconciledNetCents,
+        base_net_amount_cents: reconciled.baseNetCents,
+        applied_penalty_cents: reconciled.appliedPenaltyCents,
+        penalty_amount_cents: reconciled.appliedPenaltyCents,
+        net_amount_cents: reconciled.finalNetCents,
         effective_status: deriveEffectiveEarningStatus(e, {
           activeTransferBookingIds,
-          booking: Array.isArray(e.bookings) ? e.bookings[0] : e.bookings,
+          booking: bookingRow,
           settledCaregiverIds,
         }),
       };

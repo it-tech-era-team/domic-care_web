@@ -218,6 +218,12 @@ export async function PATCH(
     }
 
     const isReportingIssue = (isClient || isAdmin) && action === "report_issue";
+    if (isReportingIssue && (booking.payment_status === "transferred" || Boolean(booking.transfer_id))) {
+      return NextResponse.json(
+        { error: "This booking payout has already been finalized and transferred." },
+        { status: 409 }
+      );
+    }
     if (isReportingIssue && isAlreadyDisputed) {
       return NextResponse.json(
         { error: "An issue has already been reported for this booking and is under admin review." },
@@ -359,7 +365,7 @@ export async function PATCH(
       updatePayload.penalty_status === "pending_review" ||
       (!isAdmin && (booking as any).penalty_status === "pending_review");
 
-    let transferResult: { alreadyTransferred?: boolean; deferred?: boolean; transferId?: string; reason?: string } | null = null;
+    let transferResult: { alreadyTransferred?: boolean; zeroNetTransfer?: boolean; deferred?: boolean; transferId?: string | null; reason?: string } | null = null;
     if (targetStatus === "completed" && !isReportingIssue) {
       if (hasPendingPenaltyReview) {
         updatePayload.payment_status = "payout_pending";
@@ -375,6 +381,8 @@ export async function PATCH(
         transferResult = await executeCaregiverTransferForBooking(booking.id);
         if (transferResult?.transferId) {
           updatePayload.transfer_id = transferResult.transferId;
+          updatePayload.payment_status = "transferred";
+        } else if (transferResult?.zeroNetTransfer) {
           updatePayload.payment_status = "transferred";
         } else if (transferResult?.deferred) {
           updatePayload.payment_status = "payout_pending";
@@ -394,6 +402,12 @@ export async function PATCH(
     }
 
     if (isReportingIssue) {
+      await supabase
+        .from("caregiver_earnings")
+        .update({ status: "disputed", updated_at: new Date().toISOString() })
+        .eq("booking_id", booking.id)
+        .in("status", ["pending", "eligible"]);
+
       await notifyAdminsFinancialAlert(
         "Family Reported Job Completion Issue",
         `Family reported an issue on booking ${booking.id}: ${updatePayload.family_dispute_reason}. Funds remain held.`

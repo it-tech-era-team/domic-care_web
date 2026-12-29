@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { requireAuth } from "@/lib/auth-guard";
-import { getWalletPolicy } from "@/lib/wallet-service";
+import { computeReconciledCaregiverNetCents, getWalletPolicy } from "@/lib/wallet-service";
 import { calculateBookingSplitCents } from "@/lib/stripe";
 import { calculateNetAfterPenaltyCents, calculatePenaltyCents } from "@/lib/visit-tracking";
 
@@ -65,7 +65,7 @@ export async function GET(req: NextRequest) {
         .limit(200),
       supabase
         .from("caregiver_earnings")
-        .select("booking_id, gross_amount_cents, platform_fee_cents, stripe_fee_cents, net_amount_cents, status"),
+        .select("booking_id, gross_amount_cents, platform_fee_cents, stripe_fee_cents, fee_bearer, net_amount_cents, penalty_amount_cents, status"),
     ]);
 
     if (error) {
@@ -98,7 +98,8 @@ export async function GET(req: NextRequest) {
       );
       const platformFeeCents = earning?.platform_fee_cents ?? fallbackSplit.platformFeeCents;
       const stripeFeeCents = earning?.stripe_fee_cents ?? fallbackSplit.stripeFeeCents;
-      const baseNetCents = earning?.net_amount_cents ?? fallbackSplit.caregiverNetCents;
+      const reconciled = computeReconciledCaregiverNetCents(earning, b);
+      const baseNetCents = earning ? reconciled.baseNetCents : fallbackSplit.caregiverNetCents;
 
       const effectivePenaltyBps =
         Number(b.penalty_bps || 0) > 0 ? Number(b.penalty_bps) : policy.penalty_bps;

@@ -16,7 +16,12 @@ import {
   DEFAULT_LATE_GRACE_MINUTES,
   DEFAULT_PENALTY_BPS,
   calculateNetAfterPenaltyCents,
+  computeReconciledCaregiverNetCents,
+  type ReconciledCaregiverNet,
 } from "@/lib/visit-tracking";
+
+export { computeReconciledCaregiverNetCents };
+export type { ReconciledCaregiverNet };
 
 export interface WalletPolicy {
   platform_fee_bps: number;
@@ -395,21 +400,26 @@ export async function backfillMissingStripeFees(earnings: any[]): Promise<void> 
           updated_at: new Date().toISOString(),
         };
 
-        // Always keep net_amount_cents strictly reconciled with gross - 12% - caregiver-borne Stripe fee
+        // Always keep net_amount_cents strictly reconciled with gross - 12% - caregiver-borne Stripe fee - applied penalty
         const split = calculateBookingSplitCents(
           row.gross_amount_cents || 0,
           feeCents,
           row.fee_bearer === "platform" ? "platform_absorbs" : "caregiver_bears"
         );
-        row.net_amount_cents = split.caregiverNetCents;
-        updatePayload.net_amount_cents = split.caregiverNetCents;
+        const appliedPenaltyCents = Math.max(0, Math.round(Number(row.penalty_amount_cents || 0)));
+        const reconciledNetCents = calculateNetAfterPenaltyCents(
+          split.caregiverNetCents,
+          appliedPenaltyCents
+        );
+        row.net_amount_cents = reconciledNetCents;
+        updatePayload.net_amount_cents = reconciledNetCents;
 
         await supabase.from("caregiver_earnings").update(updatePayload).eq("id", row.id);
         await supabase
           .from("bookings")
           .update({
             stripe_fee: Number((feeCents / 100).toFixed(2)),
-            caregiver_payout: Number((split.caregiverNetCents / 100).toFixed(2)),
+            caregiver_payout: Number((reconciledNetCents / 100).toFixed(2)),
             updated_at: new Date().toISOString(),
           })
           .eq("id", row.booking_id);
@@ -436,7 +446,7 @@ export async function recordBookingPaymentSucceeded({
   const supabase = createServerSupabaseClient();
   const { data: booking, error: bookingErr } = await supabase
     .from("bookings")
-    .select("id, user_id, caregiver_id, total_amount, status, payment_status, payment_intent_id")
+    .select("id, user_id, caregiver_id, total_amount, status, payment_status, payment_intent_id, penalty_status, penalty_amount_cents")
     .eq("id", bookingId)
     .single();
 
@@ -466,11 +476,11 @@ export async function recordBookingPaymentSucceeded({
     policy.platform_fee_bps
   );
 
-  // Preserve progressed lifecycle status so duplicate webhooks never reset transferred/paid_out back to pending
+  // Preserve progressed lifecycle status and any applied penalty so duplicate webhooks never regress state
   const [{ data: existingEarning }, { data: existingActiveTransfer }] = await Promise.all([
     supabase
       .from("caregiver_earnings")
-      .select("status, transfer_id")
+      .select("status, transfer_id, penalty_amount_cents")
       .eq("booking_id", booking.id)
       .maybeSingle(),
     supabase
@@ -491,6 +501,15 @@ export async function recordBookingPaymentSucceeded({
       ? "transferred"
       : "pending";
 
+  const existingAppliedPenaltyCents =
+    booking.penalty_status === "applied"
+      ? Math.max(0, Math.round(Number(booking.penalty_amount_cents ?? existingEarning?.penalty_amount_cents ?? 0)))
+      : 0;
+  const effectiveNetCents = calculateNetAfterPenaltyCents(
+    split.caregiverNetCents,
+    existingAppliedPenaltyCents
+  );
+
   // Upsert caregiver_earnings idempotently on booking_id
   const { data: earning, error: earningErr } = await supabase
     .from("caregiver_earnings")
@@ -503,7 +522,7 @@ export async function recordBookingPaymentSucceeded({
         platform_fee_cents: split.platformFeeCents,
         stripe_fee_cents: split.stripeFeeCents,
         fee_bearer: split.feeBearer,
-        net_amount_cents: split.caregiverNetCents,
+        net_amount_cents: effectiveNetCents,
         status: resolvedStatus,
         payment_intent_id: paymentIntentId,
         charge_id: resolvedChargeId,
@@ -574,7 +593,7 @@ export async function recordBookingPaymentSucceeded({
     total_amount: Number((split.grossAmountCents / 100).toFixed(2)),
     platform_fee: Number((split.platformFeeCents / 100).toFixed(2)),
     stripe_fee: Number((split.stripeFeeCents / 100).toFixed(2)),
-    caregiver_payout: Number((split.caregiverNetCents / 100).toFixed(2)),
+    caregiver_payout: Number((effectiveNetCents / 100).toFixed(2)),
     currency: "EUR",
     updated_at: new Date().toISOString(),
   };
@@ -600,7 +619,9 @@ export async function executeCaregiverTransferForBooking(bookingId: string) {
 
   const { data: booking, error: bErr } = await supabase
     .from("bookings")
-    .select("id, caregiver_id, payment_intent_id, payment_status, transfer_id, total_amount, caregiver_payout, penalty_status, penalty_amount_cents")
+    .select(
+      "id, caregiver_id, payment_intent_id, payment_status, transfer_id, total_amount, platform_fee, stripe_fee, caregiver_payout, penalty_status, penalty_amount_cents"
+    )
     .eq("id", bookingId)
     .single();
 
@@ -617,8 +638,16 @@ export async function executeCaregiverTransferForBooking(bookingId: string) {
         updated_at: new Date().toISOString(),
       })
       .eq("booking_id", bookingId)
-      .in("status", ["pending", "eligible"]);
+      .in("status", ["pending", "eligible", "disputed"]);
     return { alreadyTransferred: true, transferId: booking.transfer_id };
+  }
+
+  // Hard guard: never release caregiver funds while a reported issue or penalty review is open
+  if (booking.payment_status === "disputed" || booking.penalty_status === "pending_review") {
+    return {
+      deferred: true,
+      reason: "Booking has an open reported issue or pending penalty review. Admin resolution is required before payout release.",
+    };
   }
 
   // Check for existing transfer record in DB
@@ -638,7 +667,7 @@ export async function executeCaregiverTransferForBooking(bookingId: string) {
         updated_at: new Date().toISOString(),
       })
       .eq("booking_id", bookingId)
-      .in("status", ["pending", "eligible"]);
+      .in("status", ["pending", "eligible", "disputed"]);
     return { alreadyTransferred: true, transferId: existingTransfer.stripe_transfer_id };
   }
 
@@ -655,24 +684,76 @@ export async function executeCaregiverTransferForBooking(bookingId: string) {
     .eq("booking_id", bookingId)
     .maybeSingle();
 
-  const baseNetAmountCents =
-    earning?.net_amount_cents ?? Math.round(Number(booking.caregiver_payout || 0) * 100);
-  const appliedPenaltyCents =
-    booking.penalty_status === "applied"
-      ? Math.max(0, Number(booking.penalty_amount_cents || earning?.penalty_amount_cents || 0))
-      : 0;
-  const netAmountCents = calculateNetAfterPenaltyCents(baseNetAmountCents, appliedPenaltyCents);
+  const reconciled = computeReconciledCaregiverNetCents(earning, booking);
+  const netAmountCents = reconciled.finalNetCents;
+  const nowIso = new Date().toISOString();
+
+  // Keep persisted caregiver_earnings.net_amount_cents and bookings.caregiver_payout strictly synced with post-penalty net
+  if (earning && (earning.net_amount_cents !== netAmountCents || earning.penalty_amount_cents !== reconciled.appliedPenaltyCents)) {
+    await supabase
+      .from("caregiver_earnings")
+      .update({
+        net_amount_cents: netAmountCents,
+        penalty_amount_cents: reconciled.appliedPenaltyCents,
+        updated_at: nowIso,
+      })
+      .eq("id", earning.id);
+  }
+  const reconciledPayoutEur = Number((netAmountCents / 100).toFixed(2));
+  if (Number(booking.caregiver_payout || 0) !== reconciledPayoutEur) {
+    await supabase
+      .from("bookings")
+      .update({
+        caregiver_payout: reconciledPayoutEur,
+        updated_at: nowIso,
+      })
+      .eq("id", bookingId);
+  }
+
+  // If an applied penalty absorbs 100% of caregiver net (€0.00 remaining), settle cleanly without calling Stripe transfers.create
+  if (netAmountCents <= 0) {
+    if (earning) {
+      await supabase
+        .from("caregiver_earnings")
+        .update({
+          status: "transferred",
+          net_amount_cents: 0,
+          penalty_amount_cents: reconciled.appliedPenaltyCents,
+          updated_at: nowIso,
+        })
+        .eq("id", earning.id);
+    }
+    await supabase
+      .from("bookings")
+      .update({
+        payment_status: "transferred",
+        caregiver_payout: 0,
+        updated_at: nowIso,
+      })
+      .eq("id", bookingId);
+
+    return { alreadyTransferred: false, zeroNetTransfer: true, transferId: undefined, amountCents: 0 };
+  }
 
   if (!connectAccount?.stripe_account_id || !connectAccount.payouts_enabled) {
     if (earning) {
       await supabase
         .from("caregiver_earnings")
-        .update({ status: "eligible", updated_at: new Date().toISOString() })
+        .update({
+          status: "eligible",
+          net_amount_cents: netAmountCents,
+          penalty_amount_cents: reconciled.appliedPenaltyCents,
+          updated_at: nowIso,
+        })
         .eq("id", earning.id);
     }
     await supabase
       .from("bookings")
-      .update({ payment_status: "payout_pending", updated_at: new Date().toISOString() })
+      .update({
+        payment_status: "payout_pending",
+        caregiver_payout: reconciledPayoutEur,
+        updated_at: nowIso,
+      })
       .eq("id", bookingId);
 
     return {
@@ -934,6 +1015,7 @@ export async function releaseEligibleCaregiverTransfers(caregiverId: string) {
     .eq("caregiver_id", caregiverId)
     .eq("status", "completed")
     .in("payment_status", ["paid", "payout_pending"])
+    .neq("penalty_status", "pending_review")
     .is("transfer_id", null);
 
   if (!pendingBookings || pendingBookings.length === 0) return;

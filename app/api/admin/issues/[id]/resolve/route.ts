@@ -3,9 +3,11 @@ import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { requireAuth } from "@/lib/auth-guard";
 import { apiError } from "@/lib/api-response";
 import {
+  computeReconciledCaregiverNetCents,
   executeCaregiverTransferForBooking,
   getWalletPolicy,
 } from "@/lib/wallet-service";
+import { SETTLEMENT_CURRENCY } from "@/lib/stripe";
 import { calculatePenaltyCents } from "@/lib/visit-tracking";
 
 type ResolutionAction =
@@ -62,13 +64,20 @@ export async function POST(
     }
 
     const supabase = createServerSupabaseClient();
-    const { data: booking, error: fetchErr } = await supabase
-      .from("bookings")
-      .select(
-        "id, user_id, caregiver_id, status, payment_status, payment_intent_id, transfer_id, total_amount, penalty_bps, penalty_amount_cents, penalty_reason, penalty_status, dispute_resolved_at"
-      )
-      .eq("id", bookingId)
-      .maybeSingle();
+    const [{ data: booking, error: fetchErr }, { data: existingEarning }] = await Promise.all([
+      supabase
+        .from("bookings")
+        .select(
+          "id, user_id, caregiver_id, status, payment_status, payment_intent_id, transfer_id, total_amount, platform_fee, stripe_fee, caregiver_payout, penalty_bps, penalty_amount_cents, penalty_reason, penalty_status, dispute_resolved_at"
+        )
+        .eq("id", bookingId)
+        .maybeSingle(),
+      supabase
+        .from("caregiver_earnings")
+        .select("id, gross_amount_cents, platform_fee_cents, stripe_fee_cents, fee_bearer, net_amount_cents, penalty_amount_cents")
+        .eq("booking_id", bookingId)
+        .maybeSingle(),
+    ]);
 
     if (fetchErr || !booking) {
       return apiError("NOT_FOUND", "Booking not found.", 404);
@@ -102,14 +111,24 @@ export async function POST(
         booking.penalty_reason ||
         `Admin applied ${pctDisplay}% penalty after issue review.`;
 
+      const nextPenaltyStatus = penaltyCents > 0 ? "applied" : "waived";
+      const reconciled = computeReconciledCaregiverNetCents(existingEarning, {
+        ...booking,
+        penalty_status: nextPenaltyStatus,
+        penalty_amount_cents: penaltyCents,
+      });
+      const finalNetCents = reconciled.finalNetCents;
+      const finalPayoutEur = Number((finalNetCents / 100).toFixed(2));
+
       const { error: updErr } = await supabase
         .from("bookings")
         .update({
           status: "completed",
           payment_status: "paid",
+          caregiver_payout: finalPayoutEur,
           penalty_bps: effectivePenaltyBps,
           penalty_amount_cents: penaltyCents,
-          penalty_status: penaltyCents > 0 ? "applied" : "waived",
+          penalty_status: nextPenaltyStatus,
           penalty_reason: penaltyReason,
           dispute_resolved_at: nowIso,
           dispute_resolved_by: user.id,
@@ -128,11 +147,34 @@ export async function POST(
       await supabase
         .from("caregiver_earnings")
         .update({
+          net_amount_cents: finalNetCents,
           penalty_amount_cents: penaltyCents,
           penalty_reason: penaltyReason,
+          status: "eligible",
           updated_at: nowIso,
         })
         .eq("booking_id", bookingId);
+
+      if (penaltyCents > 0) {
+        await supabase.from("caregiver_wallet_transactions").insert({
+          caregiver_id: booking.caregiver_id,
+          booking_id: bookingId,
+          earning_id: existingEarning?.id || null,
+          type: "adjustment",
+          direction: "debit",
+          amount_cents: penaltyCents,
+          currency: SETTLEMENT_CURRENCY,
+          status: "completed",
+          stripe_reference_id: `penalty_${bookingId}`,
+          description: `Admin penalty (${pctDisplay}%) applied on booking #${bookingId.slice(0, 8)}`,
+          metadata: {
+            penalty_bps: effectivePenaltyBps,
+            penalty_reason: penaltyReason,
+            base_net_cents: reconciled.baseNetCents,
+            final_net_cents: finalNetCents,
+          },
+        });
+      }
 
       const transferResult = await executeCaregiverTransferForBooking(bookingId);
 
@@ -147,7 +189,7 @@ export async function POST(
         {
           user_id: booking.caregiver_id,
           title: "Dispute Resolved — Penalty Applied",
-          message: `Admin applied a ${pctDisplay}% penalty (€${(penaltyCents / 100).toFixed(2)}) on booking #${bookingId.slice(0, 8)} and released your adjusted payout.${note ? ` Note: ${note}` : ""}`,
+          message: `Admin applied a ${pctDisplay}% penalty (€${(penaltyCents / 100).toFixed(2)}) on booking #${bookingId.slice(0, 8)} and released your adjusted payout (€${(finalNetCents / 100).toFixed(2)}).${note ? ` Note: ${note}` : ""}`,
           type: "booking_update",
           is_read: false,
         },
@@ -157,7 +199,7 @@ export async function POST(
         admin_id: user.id,
         action: "resolve_dispute_apply_penalty",
         target_id: bookingId,
-        details: `Applied €${(penaltyCents / 100).toFixed(2)} penalty (${pctDisplay}%) and released payout. ${note}`,
+        details: `Applied €${(penaltyCents / 100).toFixed(2)} penalty (${pctDisplay}%) and released adjusted payout €${(finalNetCents / 100).toFixed(2)}. ${note}`,
       });
 
       return NextResponse.json({
@@ -165,16 +207,26 @@ export async function POST(
         action,
         penaltyBps: effectivePenaltyBps,
         penaltyAmountCents: penaltyCents,
+        finalNetCents,
         transferResult,
       });
     }
 
     if (action === "waive_and_release") {
+      const reconciled = computeReconciledCaregiverNetCents(existingEarning, {
+        ...booking,
+        penalty_status: "waived",
+        penalty_amount_cents: 0,
+      });
+      const fullNetCents = reconciled.finalNetCents;
+      const fullPayoutEur = Number((fullNetCents / 100).toFixed(2));
+
       const { error: updErr } = await supabase
         .from("bookings")
         .update({
           status: "completed",
           payment_status: "paid",
+          caregiver_payout: fullPayoutEur,
           penalty_amount_cents: 0,
           penalty_status: "waived",
           dispute_resolved_at: nowIso,
@@ -194,8 +246,10 @@ export async function POST(
       await supabase
         .from("caregiver_earnings")
         .update({
+          net_amount_cents: fullNetCents,
           penalty_amount_cents: 0,
           penalty_reason: "",
+          status: "eligible",
           updated_at: nowIso,
         })
         .eq("booking_id", bookingId);
@@ -213,7 +267,7 @@ export async function POST(
         {
           user_id: booking.caregiver_id,
           title: "Dispute Resolved — Full Payout Released",
-          message: `Admin waived the penalty on booking #${bookingId.slice(0, 8)} and released your full payout.${note ? ` Note: ${note}` : ""}`,
+          message: `Admin waived the penalty on booking #${bookingId.slice(0, 8)} and released your full payout (€${(fullNetCents / 100).toFixed(2)}).${note ? ` Note: ${note}` : ""}`,
           type: "booking_update",
           is_read: false,
         },
@@ -223,13 +277,14 @@ export async function POST(
         admin_id: user.id,
         action: "resolve_dispute_waive_penalty",
         target_id: bookingId,
-        details: `Waived penalty and released full caregiver payout. ${note}`,
+        details: `Waived penalty and released full caregiver payout (€${(fullNetCents / 100).toFixed(2)}). ${note}`,
       });
 
       return NextResponse.json({
         success: true,
         action,
         penaltyAmountCents: 0,
+        finalNetCents: fullNetCents,
         transferResult,
       });
     }

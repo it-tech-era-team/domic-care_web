@@ -2,7 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { requireAuth } from "@/lib/auth-guard";
 import { apiError } from "@/lib/api-response";
-import { getWalletPolicy, notifyAdminsFinancialAlert } from "@/lib/wallet-service";
+import {
+  computeReconciledCaregiverNetCents,
+  getWalletPolicy,
+  notifyAdminsFinancialAlert,
+} from "@/lib/wallet-service";
 import {
   VisitAction,
   calculateLateMinutes,
@@ -170,11 +174,18 @@ export async function PATCH(
     }
 
     const supabase = createServerSupabaseClient();
-    const { data: booking } = await supabase
-      .from("bookings")
-      .select("id, caregiver_id, total_amount, penalty_bps, penalty_reason")
-      .eq("id", bookingId)
-      .maybeSingle();
+    const [{ data: booking }, { data: existingEarning }] = await Promise.all([
+      supabase
+        .from("bookings")
+        .select("id, caregiver_id, total_amount, platform_fee, stripe_fee, caregiver_payout, penalty_bps, penalty_reason")
+        .eq("id", bookingId)
+        .maybeSingle(),
+      supabase
+        .from("caregiver_earnings")
+        .select("id, gross_amount_cents, platform_fee_cents, stripe_fee_cents, fee_bearer, net_amount_cents, penalty_amount_cents")
+        .eq("booking_id", bookingId)
+        .maybeSingle(),
+    ]);
 
     if (!booking) {
       return apiError("NOT_FOUND", "Booking not found.", 404);
@@ -182,7 +193,7 @@ export async function PATCH(
 
     const policy = await getWalletPolicy();
     const effectiveBps =
-      typeof body?.penaltyBps === "number" && body.penaltyBps >= 0 && body.penaltyBps <= 5000
+      typeof body?.penaltyBps === "number" && body.penaltyBps >= 0 && body.penaltyBps <= 10000
         ? Math.round(body.penaltyBps)
         : booking.penalty_bps || policy.penalty_bps;
 
@@ -195,10 +206,16 @@ export async function PATCH(
 
     const nextStatus = decision === "apply" ? "applied" : "waived";
     const nowIso = new Date().toISOString();
+    const reconciled = computeReconciledCaregiverNetCents(existingEarning, {
+      ...booking,
+      penalty_status: nextStatus,
+      penalty_amount_cents: penaltyCents,
+    });
 
     await supabase
       .from("bookings")
       .update({
+        caregiver_payout: Number((reconciled.finalNetCents / 100).toFixed(2)),
         penalty_bps: decision === "apply" ? effectiveBps : 0,
         penalty_amount_cents: penaltyCents,
         penalty_reason: reasonText,
@@ -207,10 +224,11 @@ export async function PATCH(
       })
       .eq("id", bookingId);
 
-    // Mirror penalty into caregiver_earnings row if it exists
+    // Mirror penalty & adjusted net into caregiver_earnings row if it exists
     await supabase
       .from("caregiver_earnings")
       .update({
+        net_amount_cents: reconciled.finalNetCents,
         penalty_amount_cents: penaltyCents,
         penalty_reason: decision === "apply" ? reasonText : "",
         updated_at: nowIso,

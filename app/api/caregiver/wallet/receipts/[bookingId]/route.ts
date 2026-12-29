@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { verifyRequestSession } from "@/lib/supabase-auth";
+import { computeReconciledCaregiverNetCents } from "@/lib/wallet-service";
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +34,10 @@ export async function GET(
         platform_fee,
         stripe_fee,
         caregiver_payout,
+        penalty_status,
+        penalty_bps,
+        penalty_amount_cents,
+        penalty_reason,
         currency,
         family_approved_at,
         services ( name ),
@@ -85,6 +90,8 @@ export async function GET(
     const cgProf = Array.isArray(b.caregiver_profiles) ? b.caregiver_profiles[0] : b.caregiver_profiles;
     const cgUser = cgProf ? (Array.isArray(cgProf.profiles) ? cgProf.profiles[0] : cgProf.profiles) : null;
 
+    const reconciled = computeReconciledCaregiverNetCents(earning, booking);
+
     return NextResponse.json({
       receipt: {
         issuer: "DomiCare Marketplace Receipt",
@@ -95,12 +102,16 @@ export async function GET(
         paymentDate: earning?.created_at || booking.start_date,
         familyApprovedAt: booking.family_approved_at,
         currency: "EUR",
-        grossAmountCents: earning?.gross_amount_cents ?? Math.round(Number(booking.total_amount || 0) * 100),
-        platformFeeCents: earning?.platform_fee_cents ?? Math.round(Number(booking.platform_fee || 0) * 100),
-        stripeFeeCents: earning?.stripe_fee_cents ?? Math.round(Number(booking.stripe_fee || 0) * 100),
+        grossAmountCents: reconciled.grossAmountCents,
+        platformFeeCents: reconciled.platformFeeCents,
+        stripeFeeCents: reconciled.stripeFeeCents,
         feeBearer: earning?.fee_bearer ?? "caregiver",
-        netCaregiverEarningsCents:
-          earning?.net_amount_cents ?? Math.round(Number(booking.caregiver_payout || 0) * 100),
+        baseCaregiverEarningsCents: reconciled.baseNetCents,
+        penaltyAmountCents: reconciled.appliedPenaltyCents,
+        penaltyBps: Number(booking.penalty_bps || 0),
+        penaltyStatus: booking.penalty_status || "none",
+        penaltyReason: booking.penalty_reason || earning?.penalty_reason || "",
+        netCaregiverEarningsCents: reconciled.finalNetCents,
         paymentIntentId: earning?.payment_intent_id || booking.payment_intent_id,
         chargeId: earning?.charge_id || null,
         balanceTransactionId: earning?.balance_transaction_id || null,

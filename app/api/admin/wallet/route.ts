@@ -7,6 +7,7 @@ import {
   syncCaregiverStripePayouts,
   deriveEffectiveEarningStatus,
   computeSettledCaregiverIds,
+  computeReconciledCaregiverNetCents,
 } from "@/lib/wallet-service";
 
 export const dynamic = "force-dynamic";
@@ -57,7 +58,7 @@ export async function GET(req: NextRequest) {
       supabase
         .from("bookings")
         .select(`
-          id, user_id, caregiver_id, status, payment_status, total_amount, platform_fee, stripe_fee, caregiver_payout, family_approved_at, completion_requested_at, created_at,
+          id, user_id, caregiver_id, status, payment_status, total_amount, platform_fee, stripe_fee, caregiver_payout, penalty_status, penalty_amount_cents, family_approved_at, completion_requested_at, created_at,
           services ( name ),
           profiles!bookings_user_id_fkey ( full_name, email ),
           caregiver_profiles ( profiles ( full_name, email ) )
@@ -93,16 +94,17 @@ export async function GET(req: NextRequest) {
     const settledCaregiverIds = computeSettledCaregiverIds(transfers, payouts);
 
     const enrichedEarnings = (earnings || []).map((e) => {
-      const reconciledNetCents =
-        e.fee_bearer === "platform"
-          ? Math.max(0, (e.gross_amount_cents || 0) - (e.platform_fee_cents || 0))
-          : Math.max(0, (e.gross_amount_cents || 0) - (e.platform_fee_cents || 0) - (e.stripe_fee_cents || 0));
+      const bookingRow = bookingMap.get(e.booking_id);
+      const reconciled = computeReconciledCaregiverNetCents(e, bookingRow);
       return {
         ...e,
-        net_amount_cents: reconciledNetCents,
+        base_net_amount_cents: reconciled.baseNetCents,
+        applied_penalty_cents: reconciled.appliedPenaltyCents,
+        penalty_amount_cents: reconciled.appliedPenaltyCents,
+        net_amount_cents: reconciled.finalNetCents,
         effective_status: deriveEffectiveEarningStatus(e, {
           activeTransferBookingIds,
-          booking: bookingMap.get(e.booking_id),
+          booking: bookingRow,
           settledCaregiverIds,
         }),
       };
@@ -146,14 +148,22 @@ export async function GET(req: NextRequest) {
       .reduce((s, p) => s + (p.amount_cents || 0), 0);
 
     const totalRefundsCents = refundedEarnings.reduce((s, e) => s + (e.gross_amount_cents || 0), 0);
-    const netPlatformRevenueCents = totalPlatformCommissionCents - platformBorneStripeFeesCents;
+    const totalPenaltiesAppliedCents = activeEarnings.reduce(
+      (s, e) => s + Math.min(e.base_net_amount_cents || 0, e.applied_penalty_cents || 0),
+      0
+    );
+    const netPlatformRevenueCents =
+      totalPlatformCommissionCents + totalPenaltiesAppliedCents - platformBorneStripeFeesCents;
     // True escrow = active paid earnings that have NOT yet been transferred or paid out
     const activeEscrowCents = activeEarnings
       .filter((e) => e.effective_status === "pending" || e.effective_status === "eligible")
       .reduce((s, e) => s + (e.net_amount_cents || 0), 0);
 
     const expectedCaregiverNetCents =
-      totalBookingRevenueCents - totalPlatformCommissionCents - caregiverBorneStripeFeesCents;
+      totalBookingRevenueCents -
+      totalPlatformCommissionCents -
+      caregiverBorneStripeFeesCents -
+      totalPenaltiesAppliedCents;
     const caregiverNetVarianceCents = totalCaregiverEarningsCents - expectedCaregiverNetCents;
 
     // Build Caregiver Wallet Table using the exact same date filter and effective_status rules
@@ -234,6 +244,7 @@ export async function GET(req: NextRequest) {
         pendingPayoutsCents,
         failedPayoutsCents,
         totalRefundsCents,
+        totalPenaltiesAppliedCents,
         netPlatformRevenueCents,
         activeEscrowCents,
         activeBookingsCount: activeEarnings.length,

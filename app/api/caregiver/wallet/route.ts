@@ -7,6 +7,7 @@ import {
   syncCaregiverStripePayouts,
   deriveEffectiveEarningStatus,
   computeSettledCaregiverIds,
+  computeReconciledCaregiverNetCents,
 } from "@/lib/wallet-service";
 import { stripe } from "@/lib/stripe";
 
@@ -96,11 +97,17 @@ export async function GET(req: NextRequest) {
               .eq("status", "created"),
             supabase
               .from("caregiver_earnings")
-              .select("booking_id, net_amount_cents")
+              .select("booking_id, gross_amount_cents, platform_fee_cents, stripe_fee_cents, fee_bearer, net_amount_cents, penalty_amount_cents, bookings ( penalty_status, penalty_amount_cents )")
               .eq("caregiver_id", user.id),
           ]);
 
-          const earnMap = new Map((earnRows || []).map((e) => [e.booking_id, e.net_amount_cents || 0]));
+          const earnMap = new Map(
+            (earnRows || []).map((e: any) => {
+              const bookingRow = Array.isArray(e.bookings) ? e.bookings[0] : e.bookings;
+              const rec = computeReconciledCaregiverNetCents(e, bookingRow);
+              return [e.booking_id, rec.finalNetCents];
+            })
+          );
           let totalEur = 0;
           let totalSettled = 0;
           for (const x of xfers || []) {
@@ -167,6 +174,10 @@ export async function GET(req: NextRequest) {
             transfer_id,
             family_approved_at,
             completion_requested_at,
+            penalty_status,
+            penalty_bps,
+            penalty_amount_cents,
+            penalty_reason,
             services ( name ),
             profiles!bookings_user_id_fkey ( full_name, email )
           )
@@ -194,16 +205,17 @@ export async function GET(req: NextRequest) {
     const settledCaregiverIds = computeSettledCaregiverIds(transfers, payouts);
 
     const enrichedEarnings = (earnings || []).map((e: any) => {
-      const reconciledNetCents =
-        e.fee_bearer === "platform"
-          ? Math.max(0, (e.gross_amount_cents || 0) - (e.platform_fee_cents || 0))
-          : Math.max(0, (e.gross_amount_cents || 0) - (e.platform_fee_cents || 0) - (e.stripe_fee_cents || 0));
+      const bookingRow = Array.isArray(e.bookings) ? e.bookings[0] : e.bookings;
+      const reconciled = computeReconciledCaregiverNetCents(e, bookingRow);
       return {
         ...e,
-        net_amount_cents: reconciledNetCents,
+        base_net_amount_cents: reconciled.baseNetCents,
+        applied_penalty_cents: reconciled.appliedPenaltyCents,
+        penalty_amount_cents: reconciled.appliedPenaltyCents,
+        net_amount_cents: reconciled.finalNetCents,
         effective_status: deriveEffectiveEarningStatus(e, {
           activeTransferBookingIds,
-          booking: Array.isArray(e.bookings) ? e.bookings[0] : e.bookings,
+          booking: bookingRow,
           settledCaregiverIds,
         }),
       };
@@ -226,6 +238,10 @@ export async function GET(req: NextRequest) {
     );
     resolvedSummary.stripe_fees_deducted_cents = activeEarnings.reduce(
       (sum: number, e: any) => sum + (e.stripe_fee_cents || 0),
+      0
+    );
+    resolvedSummary.penalties_deducted_cents = activeEarnings.reduce(
+      (sum: number, e: any) => sum + (e.applied_penalty_cents || 0),
       0
     );
 
